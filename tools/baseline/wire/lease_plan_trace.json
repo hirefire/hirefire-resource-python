@@ -15,6 +15,10 @@
           "identity"
         ],
         [
+          "User-Agent",
+          "hirefire-resource-python/2.0.0"
+        ],
+        [
           "Content-Length",
           "0"
         ],
@@ -45,6 +49,10 @@
         [
           "Accept-Encoding",
           "identity"
+        ],
+        [
+          "User-Agent",
+          "hirefire-resource-python/2.0.0"
         ],
         [
           "Content-Length",

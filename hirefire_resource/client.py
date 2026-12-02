@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from hirefire_resource.configuration import Configuration
 
 DEFAULT_URL = "https://data.hirefire.io"
+USER_AGENT = f"hirefire-resource-python/{VERSION}"
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
@@ -202,6 +203,7 @@ class Client:
     ) -> None:
         connection.response_class = partial(DeadlineResponse, deadline=deadline)  # type: ignore[assignment]
         connection.putrequest("POST", path)
+        connection.putheader("User-Agent", USER_AGENT)
         connection.putheader("Content-Length", str(len(payload)))
         for name, value in headers.items():
             connection.putheader(name, value)

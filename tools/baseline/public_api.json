@@ -241,6 +241,10 @@
         "kind": "constant",
         "value": "False"
       },
+      "USER_AGENT": {
+        "kind": "constant",
+        "value": "'hirefire-resource-python/2.0.0'"
+      },
       "VERSION": {
         "kind": "constant",
         "value": "'2.0.0'"

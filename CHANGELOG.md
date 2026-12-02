@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Support Python 3.13 and 3.14.
 - Support Django 5 and 6, Starlette 1, and RQ 2.
 - The package now ships PEP 561 type hints (`py.typed`).
+- Every request to HireFire carries the header `User-Agent: hirefire-resource-python/<version>`.
 
 ### Changed
 

@@ -51,6 +51,7 @@ hirefire_resource.client.Response.too_large(self) -> bool  method
 hirefire_resource.client.Response.unauthorized(self) -> bool  method
 hirefire_resource.client.STALE_CONNECTION_ERRORS = (<class 'http.client.RemoteDisconnected'>, <class 'http.client.BadStatusLine'>, <class 'http.client.IncompleteRead'>, <c  constant
 hirefire_resource.client.TYPE_CHECKING = False  constant
+hirefire_resource.client.USER_AGENT = 'hirefire-resource-python/2.0.0'  constant
 hirefire_resource.client.VERSION = '2.0.0'  constant
 hirefire_resource.client.cast  (import from typing)
 hirefire_resource.client.dataclass  (import from dataclasses)

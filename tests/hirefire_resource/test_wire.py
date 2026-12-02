@@ -108,6 +108,7 @@ def test_the_first_request_of_a_web_process_carries_its_request_queue_time(
     assert request.header("Content-Type") == "application/json"
     assert request.header("HireFire-Token") == "wire-token"
     assert request.header("HireFire-Agent") == f"Python-{VERSION}"
+    assert request.header("User-Agent") == f"hirefire-resource-python/{VERSION}"
     assert request.body == (
         f'[{{"name":"web","metrics":{{"rqt":{{"{EPOCH}":[25.0,1]}}}}}}]'
     )
@@ -154,6 +155,7 @@ def test_a_process_with_a_sampler_asks_for_the_lease_and_reports_what_the_plan_n
     assert lease.body == ""
     assert lease.header("HireFire-Token") == "wire-token"
     assert lease.header("HireFire-Agent") == f"Python-{VERSION}"
+    assert lease.header("User-Agent") == f"hirefire-resource-python/{VERSION}"
     assert UUID.match(lease.header("HireFire-Process-ID"))
     assert re.fullmatch(
         r'\[\{"name":"worker","metrics":\{"jqs":\{"\d{10}":42\}\}\}\]', ingest.body
