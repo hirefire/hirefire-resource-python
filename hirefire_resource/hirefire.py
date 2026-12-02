@@ -33,6 +33,7 @@ class HireFire:
     @classmethod
     def reset(cls) -> None:
         cls.configuration.stop_dispatcher()
+        plan.release_macros(cls.configuration.logger)
         with cls._handoff_lock:
             cls._handed_over = False
         cls.configuration = Configuration()

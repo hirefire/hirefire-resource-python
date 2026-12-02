@@ -70,6 +70,19 @@ def test_a_reset_leaves_the_level_of_the_logger_as_the_host_set_it(caplog):
     assert logging.getLogger("hirefire_resource").handlers == []
 
 
+def test_a_reset_releases_the_macros_after_the_dispatcher_stopped(load_macros):
+    calls = []
+    load_macros(celery=fake_macro(release=lambda: calls.append("release")))
+    dispatcher = HireFire.configuration.dispatcher
+
+    with patch.object(
+        dispatcher, "stop", side_effect=lambda **options: calls.append("stop")
+    ):
+        HireFire.reset()
+
+    assert calls == ["stop", "release"]
+
+
 def test_reset_stops_dispatcher_and_replaces_configuration():
     configuration = HireFire.configuration
     dispatcher = configuration.dispatcher
