@@ -28,7 +28,7 @@ Run every script from the repository root, after `tools/bin/setup`. They are not
 
 ## Results
 
-No result is committed to this repository. Every script writes under `tools/results/`, which git ignores. Results worth keeping are stored in the canon, under `hirefire-resource/python-audit/results/`, without paths or ports of the machine that produced them.
+No result is committed to this repository. Every script writes under `tools/results/`, which git ignores.
 
 ## Matrix lanes
 
