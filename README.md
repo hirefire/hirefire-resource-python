@@ -57,11 +57,13 @@ Requires [Docker](https://www.docker.com/) and [mise](https://mise.jdx.dev/). Re
 
 ## Release
 
-1. Update the `version` property in `pyproject.toml` (prerelease: PEP 440, e.g. `2.0.0rc1`).
-2. If `pyproject.toml` dependencies changed, refresh `poetry.lock` with `poetry lock`.
-3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (today's date) and add a fresh empty `## [Unreleased]` above it.
+A release is a tag on `master`, and Continuous Integration builds, checks, and publishes the package. A release candidate takes the same steps with a prerelease version.
+
+1. Update the `version` property in `pyproject.toml` (release candidate: PEP 440, e.g. `2.0.0rc1`).
+2. If `pyproject.toml` dependencies changed, refresh `poetry.lock` with `poetry lock`. The version alone does not change the lockfile.
+3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (the exact version and today's date, e.g. `## [2.0.0rc1] - 2026-12-10`) and add a fresh empty `## [Unreleased]` above it. After a release candidate, move what `## [Unreleased]` gained into the section of the candidate and rename that heading, so that one section holds every change of the release.
 4. Commit changes with `git commit`.
-5. On `master`, create a `git tag` matching the new version (e.g., `v2.0.0` or `v2.0.0rc1`). The publish job requires the tag to point at `origin/master`.
+5. On `master`, create a `git tag` matching the new version (e.g., `v2.0.0` or `v2.0.0rc1`). The publish job requires the tag to point at the tip of `origin/master`, so land nothing on `master` until the job has finished.
 6. Push the new git tag. Continuous Integration will handle the distribution process. Prereleases are not installed by default (`pip` needs `--pre` or a pin).
 
 ## License
