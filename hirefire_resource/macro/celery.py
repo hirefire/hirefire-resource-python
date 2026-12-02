@@ -17,7 +17,7 @@ from celery.signals import before_task_publish
 from dateutil.parser import parse
 
 from hirefire_resource.errors import SampleIncompleteError, SampleNotReadyError
-from hirefire_resource.log import format_error, redact, safe_log
+from hirefire_resource.log import format_error, quote, redact, safe_log
 from hirefire_resource.plan import hooks as _plan_hooks
 from hirefire_resource.strategy import JQS
 from hirefire_resource.utility import normalize_queues
@@ -581,7 +581,7 @@ def plan_source(
     broker_url: str | None = None, celery_app: "Celery | None" = None
 ) -> str:
     if celery_app is not None:
-        name = f" {celery_app.main!r}" if celery_app.main else ""
+        name = f" {quote(celery_app.main)}" if celery_app.main else ""
         return f"the Celery app{name} of this process"
     source = redact(_resolve_broker_url(broker_url))
     count = len(_host_apps())

@@ -1,7 +1,7 @@
 from typing import Any
 
 from hirefire_resource import plan
-from hirefire_resource.log import format_error
+from hirefire_resource.log import format_error, quote
 from hirefire_resource.strategy import JQL, JQS
 
 
@@ -14,32 +14,31 @@ class Entry:
 
     PROBLEMS = {
         "unknown_strategy": (
-            "Unknown plan strategy {strategy!r} for {name!r}. Entry skipped."
+            "Unknown plan strategy {strategy} for {name}. Entry skipped."
         ),
         "unknown_adapter": (
-            "Unknown plan adapter {adapter!r} for {name!r}. Entry skipped."
+            "Unknown plan adapter {adapter} for {name}. Entry skipped."
         ),
         "unloaded_adapter": (
-            "Plan adapter {adapter!r} for {name!r} is not loaded in this process. "
+            "Plan adapter {adapter} for {name} is not loaded in this process. "
             "Entry skipped."
         ),
         "broken_adapter": (
-            "Plan adapter {adapter!r} could not be imported ({error}). "
+            "Plan adapter {adapter} could not be imported ({error}). "
             "Its entries are skipped."
         ),
         "unsupported_strategy": (
-            "Plan adapter {adapter!r} does not support strategy {strategy!r} "
-            "for {name!r}. Entry skipped."
+            "Plan adapter {adapter} does not support strategy {strategy} "
+            "for {name}. Entry skipped."
         ),
         "queues_required": (
-            "Plan adapter {adapter!r} for {name!r} requires named queues. "
-            "Entry skipped."
+            "Plan adapter {adapter} for {name} requires named queues. Entry skipped."
         ),
         "queues_not_a_list": (
-            "Plan queues for {name!r} must be an array. Entry skipped."
+            "Plan queues for {name} must be an array. Entry skipped."
         ),
         "no_valid_queues": (
-            "Plan queue list for {name!r} had no valid names. Entry skipped."
+            "Plan queue list for {name} had no valid names. Entry skipped."
         ),
     }
 
@@ -63,9 +62,9 @@ class Entry:
 
     def problem_message(self) -> str:
         return self.PROBLEMS[str(self.problem)].format(
-            name=self.name,
-            strategy=self.strategy,
-            adapter=self.adapter,
+            name=quote(self.name),
+            strategy=quote(self.strategy),
+            adapter=quote(self.adapter),
             error=format_error(self._macro) if self.problem == "broken_adapter" else "",
         )
 

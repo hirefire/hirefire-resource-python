@@ -193,7 +193,7 @@ def test_log_writes_wave_and_per_op_lines(caplog):
     text = "\n".join(r.getMessage() for r in caplog.records)
     assert "sample_job_queues wave_ms=" in text
     assert "ops=1" in text
-    assert "sample adapter='celery' strategy=jql" in text
+    assert 'sample adapter="celery" strategy=jql' in text
     assert "queues=default" in text
     assert "ms=4.5" in text
 

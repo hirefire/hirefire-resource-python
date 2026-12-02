@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from hirefire_resource.log import format_error, safe_log
+from hirefire_resource.log import format_error, quote, safe_log
 
 ADAPTERS = {
     "celery": "hirefire_resource.macro.celery",
@@ -75,5 +75,5 @@ def _each_macro(logger: object, hook: str, call: Callable[[str, Any], None]) -> 
             safe_log(
                 logger,
                 "error",
-                f"[HireFire] {hook} for {name!r} raised {format_error(error)}",
+                f"[HireFire] {hook} for {quote(name)} raised {format_error(error)}",
             )

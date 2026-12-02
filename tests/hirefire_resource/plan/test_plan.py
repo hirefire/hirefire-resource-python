@@ -138,7 +138,7 @@ def test_attaching_calls_the_attach_hook_of_every_loaded_macro(load_macros, capl
 
     assert attached == ["celery", "dramatiq"]
     assert messages(caplog) == [
-        "[HireFire] attach for 'rq' raised RuntimeError: no broker"
+        '[HireFire] attach for "rq" raised RuntimeError: no broker'
     ]
 
 
@@ -204,7 +204,7 @@ def test_a_begin_hook_that_raises_is_logged_and_its_end_hook_is_skipped(
 
     assert calls == ["before rq", "round", "after rq"]
     assert messages(caplog) == [
-        "[HireFire] before_sample_job_queues for 'celery' raised "
+        '[HireFire] before_sample_job_queues for "celery" raised '
         "RuntimeError: redis://***@host/0 is down"
     ]
 
@@ -227,7 +227,7 @@ def test_an_end_hook_that_raises_is_logged_and_the_others_still_run(
 
     assert calls == ["after rq"]
     assert messages(caplog) == [
-        "[HireFire] after_sample_job_queues for 'celery' raised RuntimeError: cache gone"
+        '[HireFire] after_sample_job_queues for "celery" raised RuntimeError: cache gone'
     ]
 
 
@@ -272,7 +272,7 @@ def test_a_hook_is_fanned_out_to_every_macro_and_one_that_raises_is_logged(
 
     assert called == ["rq", "dramatiq"]
     assert messages(caplog) == [
-        f"[HireFire] {hook} for 'celery' raised RuntimeError: no connection"
+        f'[HireFire] {hook} for "celery" raised RuntimeError: no connection'
     ]
 
 

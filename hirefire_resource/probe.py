@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, TypeVar
 
-from hirefire_resource.log import safe_log
+from hirefire_resource.log import quote, safe_log
 
 T = TypeVar("T")
 
@@ -63,7 +63,7 @@ class Probe:
             safe_log(
                 logger,
                 "info",
-                f"[HireFire] sample adapter={op.get('adapter')!r} "
+                f"[HireFire] sample adapter={quote(op.get('adapter'))} "
                 f"strategy={op.get('strategy')} queues={queues} ms={op.get('ms')}",
             )
 

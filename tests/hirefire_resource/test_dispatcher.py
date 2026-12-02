@@ -1536,7 +1536,10 @@ def test_encode_omits_non_finite_rqt_mean(caplog, session):
     rqt = bodies[0][0]["metrics"]["rqt"]
     assert "1000" not in rqt
     assert rqt["999"] == [10.0, 1]
-    assert "Omitting rqt second" in caplog.text
+    assert (
+        '[HireFire] Omitting rqt seconds of "web": a value is out of range.'
+        in caplog.messages
+    )
 
 
 @mocketize

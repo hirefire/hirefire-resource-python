@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from hirefire_resource import plan
 from hirefire_resource.errors import SampleNotReadyError
-from hirefire_resource.log import format_error, safe_log, verbose
+from hirefire_resource.log import format_error, quote, safe_log, verbose
 from hirefire_resource.once import Once
 from hirefire_resource.plan.entry import Entry
 from hirefire_resource.probe import Probe
@@ -67,7 +67,7 @@ class Sampler:
                 "warning",
                 "no_local_sampler",
                 lambda: (
-                    f"[HireFire] No config.dyno sampler is named {entry.name!r}, so "
+                    f"[HireFire] No config.dyno sampler is named {quote(entry.name)}, so "
                     "this process samples nothing for it. Check the name, or select "
                     "an adapter for it in the HireFire UI."
                 ),
@@ -81,7 +81,7 @@ class Sampler:
                 "plan_override",
                 lambda: (
                     f"[HireFire] A HireFire UI adapter is configured for "
-                    f"{entry.name!r}, so config.dyno({entry.name!r}) with a local "
+                    f"{quote(entry.name)}, so config.dyno({quote(entry.name)}) with a local "
                     "sampler is ignored. You can remove that local configuration. "
                     "The UI adapter is used instead."
                 ),
@@ -92,7 +92,7 @@ class Sampler:
             self._once.log(
                 "info",
                 "plan_source",
-                lambda: f"[HireFire] Plan samples for {entry.adapter!r} read {source}.",
+                lambda: f"[HireFire] Plan samples for {quote(entry.adapter)} read {source}.",
                 key=(entry.adapter, source),
             )
         if entry.truncated():
@@ -100,7 +100,7 @@ class Sampler:
                 "error",
                 "queues_truncated",
                 lambda: (
-                    f"[HireFire] Plan queue list for {entry.name!r} truncated to "
+                    f"[HireFire] Plan queue list for {quote(entry.name)} truncated to "
                     f"{plan.MAX_QUEUES} names."
                 ),
                 key=entry.name,
@@ -130,7 +130,7 @@ class Sampler:
                 safe_log(
                     self._logger(),
                     "error",
-                    f"[HireFire] {label} for {name!r} returned "
+                    f"[HireFire] {label} for {quote(name)} returned "
                     f"{format_sample_value(value)}, expected a non-negative number. "
                     "Sample dropped.",
                 )
@@ -143,7 +143,7 @@ class Sampler:
         safe_log(
             self._logger(),
             "error",
-            f"[HireFire] {label} for {name!r} raised {format_error(error)}",
+            f"[HireFire] {label} for {quote(name)} raised {format_error(error)}",
         )
 
     def _logger(self) -> Any:

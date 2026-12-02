@@ -136,7 +136,7 @@ def test_a_local_sampler_that_raises_is_logged_and_the_next_entry_is_sampled(
 
     assert sampled(config) == {"mailer": {"jql": [18]}}
     assert messages(caplog) == [
-        "[HireFire] The sampler for 'worker' raised "
+        '[HireFire] The sampler for "worker" raised '
         "RuntimeError: redis://***@host/0 is down"
     ]
 
@@ -151,7 +151,7 @@ def test_an_async_local_sampler_that_raises_is_logged(config, sampler, caplog):
 
     assert sampled(config) == {}
     assert messages(caplog) == [
-        "[HireFire] The sampler for 'worker' raised RuntimeError: Redis down"
+        '[HireFire] The sampler for "worker" raised RuntimeError: Redis down'
     ]
 
 
@@ -168,21 +168,21 @@ def test_a_sampler_that_is_not_ready_is_dropped_without_a_line(config, sampler, 
 @pytest.mark.parametrize(
     ("value", "shown"),
     [
-        (float("nan"), "float('nan')"),
-        (float("inf"), "float('inf')"),
-        (-1, "int('-1')"),
-        (None, "NoneType('None')"),
-        ("7", "str('7')"),
-        (True, "bool('True')"),
-        ([1], "list('[1]')"),
-        (Decimal("-1"), "Decimal('-1')"),
-        (Decimal("NaN"), "Decimal('NaN')"),
-        (Decimal("sNaN"), "Decimal('sNaN')"),
-        (Decimal("Infinity"), "Decimal('Infinity')"),
-        (Decimal("1e400"), "Decimal('1E+400')"),
-        (Fraction(-1, 2), "Fraction('-1/2')"),
-        (Fraction(10**400), f"Fraction('1{'0' * 63}…')"),
-        (1j, "complex('1j')"),
+        (float("nan"), 'float("nan")'),
+        (float("inf"), 'float("inf")'),
+        (-1, 'int("-1")'),
+        (None, 'NoneType("None")'),
+        ("7", 'str("7")'),
+        (True, 'bool("True")'),
+        ([1], 'list("[1]")'),
+        (Decimal("-1"), 'Decimal("-1")'),
+        (Decimal("NaN"), 'Decimal("NaN")'),
+        (Decimal("sNaN"), 'Decimal("sNaN")'),
+        (Decimal("Infinity"), 'Decimal("Infinity")'),
+        (Decimal("1e400"), 'Decimal("1E+400")'),
+        (Fraction(-1, 2), 'Fraction("-1/2")'),
+        (Fraction(10**400), 'Fraction("1' + "0" * 63 + '…")'),
+        (1j, 'complex("1j")'),
     ],
 )
 def test_a_value_that_is_not_a_non_negative_number_is_dropped_and_logged(
@@ -194,7 +194,7 @@ def test_a_value_that_is_not_a_non_negative_number_is_dropped_and_logged(
 
     assert sampled(config) == {}
     assert messages(caplog) == [
-        f"[HireFire] The sampler for 'worker' returned {shown}, "
+        f'[HireFire] The sampler for "worker" returned {shown}, '
         "expected a non-negative number. Sample dropped."
     ]
 
@@ -297,11 +297,11 @@ def test_an_entry_with_a_problem_is_logged_once_and_not_sampled(
     assert called == []
     assert sampled(config) == {}
     assert messages(caplog) == [
-        "[HireFire] Plan adapter 'rq' does not support strategy 'jqs' for 'worker'. "
+        '[HireFire] Plan adapter "rq" does not support strategy "jqs" for "worker". '
         "Entry skipped.",
-        "[HireFire] Plan adapter 'rq' does not support strategy 'jqs' for 'mailer'. "
+        '[HireFire] Plan adapter "rq" does not support strategy "jqs" for "mailer". '
         "Entry skipped.",
-        "[HireFire] Unknown plan strategy 'rpm' for 'x'. Entry skipped.",
+        '[HireFire] Unknown plan strategy "rpm" for "x". Entry skipped.',
     ]
     assert caplog.records[0].levelno == logging.ERROR
 
@@ -327,9 +327,9 @@ def test_the_entries_without_a_problem_are_sampled_next_to_one_with_a_problem(
 
     assert sampled(config) == {"worker": {"jqs": [6]}}
     assert messages(caplog) == [
-        "[HireFire] Plan adapter 'celery' for 'mailer' requires named queues. "
+        '[HireFire] Plan adapter "celery" for "mailer" requires named queues. '
         "Entry skipped.",
-        "[HireFire] Unknown plan adapter 'sidekiq' for 'search'. Entry skipped.",
+        '[HireFire] Unknown plan adapter "sidekiq" for "search". Entry skipped.',
     ]
 
 
@@ -341,7 +341,7 @@ def test_a_macro_that_fails_to_import_is_logged_once_for_all_its_entries(
     sampler.round([RQ_SIZE, {**RQ_SIZE, "name": "mailer"}], always)
 
     assert messages(caplog) == [
-        "[HireFire] Plan adapter 'rq' could not be imported "
+        '[HireFire] Plan adapter "rq" could not be imported '
         "(ImportError: No module named 'redis'). Its entries are skipped."
     ]
 
@@ -356,7 +356,7 @@ def test_a_plan_entry_without_a_local_sampler_of_its_name_warns_once(
 
     assert sampled(config) == {}
     assert messages(caplog) == [
-        "[HireFire] No config.dyno sampler is named 'worker', so this process "
+        '[HireFire] No config.dyno sampler is named "worker", so this process '
         "samples nothing for it. Check the name, or select an adapter for it in "
         "the HireFire UI."
     ]
@@ -405,8 +405,8 @@ def test_an_adapter_entry_wins_over_a_local_sampler_of_its_name_and_says_so_once
     assert local == []
     assert sampled(config) == {"worker": {"jqs": [7]}}
     assert messages(caplog) == [
-        "[HireFire] A HireFire UI adapter is configured for 'worker', so "
-        "config.dyno('worker') with a local sampler is ignored. You can remove "
+        '[HireFire] A HireFire UI adapter is configured for "worker", so '
+        'config.dyno("worker") with a local sampler is ignored. You can remove '
         "that local configuration. The UI adapter is used instead."
     ]
     assert caplog.records[0].levelno == logging.WARNING
@@ -428,7 +428,7 @@ def test_a_queue_list_over_the_limit_is_cut_and_logged_once_with_its_entry(
 
     assert seen == [tuple(names[:-1])] * 2
     assert messages(caplog) == [
-        "[HireFire] Plan queue list for 'worker' truncated to 64 names."
+        '[HireFire] Plan queue list for "worker" truncated to 64 names.'
     ]
 
 
@@ -462,8 +462,8 @@ def test_the_broker_that_plan_samples_read_is_logged_once_per_adapter_and_broker
     sampler.round([RQ_SIZE], always)
 
     assert messages(caplog, logging.INFO) == [
-        "[HireFire] Plan samples for 'rq' read redis://***@host:6379/0.",
-        "[HireFire] Plan samples for 'rq' read redis://other:6379/0.",
+        '[HireFire] Plan samples for "rq" read redis://***@host:6379/0.',
+        '[HireFire] Plan samples for "rq" read redis://other:6379/0.',
     ]
 
 
@@ -507,9 +507,9 @@ def test_the_working_count_is_sampled_when_the_main_sample_is_invalid_or_raises(
     assert sampled(config) == {"worker": {"wrk": [3]}}
 
     assert messages(caplog) == [
-        "[HireFire] Plan sampler for 'worker' returned int('-1'), "
+        '[HireFire] Plan sampler for "worker" returned int("-1"), '
         "expected a non-negative number. Sample dropped.",
-        "[HireFire] Plan sampler for 'worker' raised RuntimeError: timeout",
+        '[HireFire] Plan sampler for "worker" raised RuntimeError: timeout',
     ]
 
 
@@ -525,9 +525,9 @@ def test_a_working_count_that_is_invalid_or_raises_leaves_the_main_sample(
     assert sampled(config) == {"worker": {"jql": [4]}}
 
     assert messages(caplog) == [
-        "[HireFire] Plan working sampler for 'worker' returned str('three'), "
+        '[HireFire] Plan working sampler for "worker" returned str("three"), '
         "expected a non-negative number. Sample dropped.",
-        "[HireFire] Plan working sampler for 'worker' raised RuntimeError: timeout",
+        '[HireFire] Plan working sampler for "worker" raised RuntimeError: timeout',
     ]
 
 
@@ -559,7 +559,7 @@ def test_an_adapter_sample_that_is_incomplete_is_logged(
 
     assert sampled(config) == {"worker": {"wrk": [3]}}
     assert messages(caplog) == [
-        "[HireFire] Plan sampler for 'worker' raised "
+        '[HireFire] Plan sampler for "worker" raised '
         "SampleIncompleteError: counts are stale"
     ]
 
@@ -587,7 +587,7 @@ def test_a_hook_that_raises_while_an_entry_is_read_is_logged_for_that_entry(
 
     assert sampled(config) == {"mailer": {"jqs": [2]}}
     assert messages(caplog) == [
-        "[HireFire] Plan sampler for 'worker' raised RuntimeError: no settings"
+        '[HireFire] Plan sampler for "worker" raised RuntimeError: no settings'
     ]
 
 

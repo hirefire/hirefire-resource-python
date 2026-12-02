@@ -74,7 +74,9 @@ def test_dyno_without_callable_raises_for_a_non_web_name(config):
     with pytest.raises(MissingSamplerError) as exc:
         config.dyno("worker")
     message = str(exc.value).lower()
-    assert "needs a sampler" in str(exc.value)
+    assert str(exc.value).startswith(
+        'config.dyno("worker") could not be resolved: it needs a sampler '
+    )
     assert "tracking" not in message
     assert "service" not in message
 
@@ -99,8 +101,12 @@ def test_bare_web_then_job_queue_under_web(config):
 
 def test_duplicate_name_guard_is_case_insensitive(config):
     config.dyno("worker", lambda: 1)
-    with pytest.raises(DuplicateDynoError):
+    with pytest.raises(DuplicateDynoError) as raised:
         config.dyno("Worker", lambda: 2)
+
+    assert str(raised.value) == (
+        'Duplicate declaration for "Worker". Each dyno name takes one sampler.'
+    )
 
 
 def test_rejected_registration_does_not_reserve_name(config):

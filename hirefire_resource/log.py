@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -7,6 +8,12 @@ _USERINFO = re.compile(r"(://)\S*@")
 
 def redact(text: str) -> str:
     return _USERINFO.sub(r"\1***@", text)
+
+
+def quote(value: object) -> str:
+    if isinstance(value, str):
+        return _on_one_line(json.dumps(value, ensure_ascii=False))
+    return repr(value)
 
 
 def format_error(error: BaseException) -> str:

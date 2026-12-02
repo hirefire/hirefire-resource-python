@@ -3,7 +3,7 @@ import logging
 
 import pytest
 
-from hirefire_resource.log import format_error, safe_log
+from hirefire_resource.log import format_error, quote, safe_log
 from tests.helpers import STARTING, boot_in_a_new_process
 
 HOST_FORMAT = "host %(levelname)s %(name)s %(message)s"
@@ -207,3 +207,20 @@ def test_a_printed_line_is_flushed_at_once(logger, monkeypatch):
 
     assert stream.getvalue() == "ready\n"
     assert stream.flushes == 1
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("worker", '"worker"'),
+        ("Wörker 2", '"Wörker 2"'),
+        ('a "b" \\ c', '"a \\"b\\" \\\\ c"'),
+        ("a\nb\u2028c\x7f", '"a\\nb\\u2028c\\x7f"'),
+        (None, "None"),
+        (5, "5"),
+    ],
+)
+def test_quote_puts_a_text_in_double_quotes_on_one_line_and_leaves_another_value(
+    value, expected
+):
+    assert quote(value) == expected

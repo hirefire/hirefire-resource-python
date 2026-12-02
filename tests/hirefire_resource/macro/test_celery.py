@@ -1859,7 +1859,7 @@ def test_a_plan_sample_follows_the_celery_app_of_the_process_and_says_so(
     flushed = HireFire.configuration.buffer.flush()
     assert list(flushed["worker"]["jqs"].values())[-1] == 1
     assert (
-        "[HireFire] Plan samples for 'celery' read the Celery app of this process."
+        '[HireFire] Plan samples for "celery" read the Celery app of this process.'
         in [record.getMessage() for record in caplog.records]
     )
 

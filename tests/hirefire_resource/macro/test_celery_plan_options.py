@@ -243,7 +243,7 @@ def test_a_list_of_apps_that_cannot_be_read_leaves_the_sample_to_the_url(monkeyp
 def test_plan_source_names_the_celery_app_a_plan_sample_follows():
     assert (
         celery_macro.plan_source(celery_app=_app("proj"))
-        == "the Celery app 'proj' of this process"
+        == 'the Celery app "proj" of this process'
     )
     assert (
         celery_macro.plan_source(celery_app=Celery(set_as_current=False))
@@ -349,7 +349,7 @@ def test_a_process_with_one_celery_app_is_sampled_through_that_app(prefix):
     assert 29 <= result.pop("latency") <= 60
     assert result == {
         "follows": "host",
-        "source": "the Celery app 'host' of this process",
+        "source": 'the Celery app "host" of this process',
         "size": 1,
         "size_by_url": 0,
         "with_a_second_app": {},

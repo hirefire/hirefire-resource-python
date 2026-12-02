@@ -31,7 +31,7 @@ def test_a_local_entry_with_an_unknown_strategy_has_a_problem():
 
     assert unknown.problem == "unknown_strategy"
     assert unknown.problem_message() == (
-        "Unknown plan strategy 'rpm' for 'worker'. Entry skipped."
+        'Unknown plan strategy "rpm" for "worker". Entry skipped.'
     )
     assert unknown.key() == ("worker", "", "rpm")
 
@@ -43,7 +43,7 @@ def test_an_adapter_outside_the_list_is_unknown(load_macros):
     assert unknown.problem == "unknown_adapter"
     assert not unknown.sampleable()
     assert unknown.problem_message() == (
-        "Unknown plan adapter 'sidekiq' for 'worker'. Entry skipped."
+        'Unknown plan adapter "sidekiq" for "worker". Entry skipped.'
     )
 
 
@@ -53,7 +53,7 @@ def test_an_adapter_whose_library_is_not_loaded_is_unloaded(load_macros):
 
     assert unloaded.problem == "unloaded_adapter"
     assert unloaded.problem_message() == (
-        "Plan adapter 'rq' for 'worker' is not loaded in this process. Entry skipped."
+        'Plan adapter "rq" for "worker" is not loaded in this process. Entry skipped.'
     )
 
 
@@ -66,7 +66,7 @@ def test_an_adapter_whose_macro_fails_to_import_names_the_error_once_per_adapter
     assert broken.problem == "broken_adapter"
     assert not broken.sampleable()
     assert broken.problem_message() == (
-        "Plan adapter 'rq' could not be imported "
+        'Plan adapter "rq" could not be imported '
         "(ImportError: No module named 'redis'). Its entries are skipped."
     )
     assert broken.key() == ("rq",)
@@ -79,7 +79,7 @@ def test_a_strategy_the_adapter_does_not_take_is_unsupported(load_macros):
 
     assert unsupported.problem == "unsupported_strategy"
     assert unsupported.problem_message() == (
-        "Plan adapter 'rq' does not support strategy 'jqs' for 'worker'. Entry skipped."
+        'Plan adapter "rq" does not support strategy "jqs" for "worker". Entry skipped.'
     )
     assert unsupported.key() == ("worker", "rq", "jqs")
 
@@ -93,7 +93,7 @@ def test_an_adapter_that_requires_queues_has_a_problem_without_a_valid_name(
 
     assert missing.problem == "queues_required"
     assert missing.problem_message() == (
-        "Plan adapter 'rq' for 'worker' requires named queues. Entry skipped."
+        'Plan adapter "rq" for "worker" requires named queues. Entry skipped.'
     )
 
 
@@ -103,7 +103,7 @@ def test_a_queue_list_that_is_not_a_list_is_a_problem(load_macros):
 
     assert wrong.problem == "queues_not_a_list"
     assert wrong.problem_message() == (
-        "Plan queues for 'worker' must be an array. Entry skipped."
+        'Plan queues for "worker" must be an array. Entry skipped.'
     )
 
 
@@ -113,7 +113,7 @@ def test_a_queue_list_without_a_valid_name_is_a_problem(load_macros):
 
     assert empty.problem == "no_valid_queues"
     assert empty.problem_message() == (
-        "Plan queue list for 'worker' had no valid names. Entry skipped."
+        'Plan queue list for "worker" had no valid names. Entry skipped.'
     )
 
 

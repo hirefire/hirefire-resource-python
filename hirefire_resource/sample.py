@@ -1,6 +1,8 @@
 import math
 import numbers
 
+from hirefire_resource.log import quote
+
 
 def coerce_sample(value: object) -> int | float | None:
     if isinstance(value, bool) or not isinstance(value, numbers.Number):
@@ -22,6 +24,6 @@ def format_sample_value(value: object) -> str:
         encoded = preview.encode("utf-8")
         if len(encoded) > 64:
             preview = encoded[:64].decode("utf-8", "replace") + "…"
-        return f"{text}({preview!r})"
+        return f"{text}({quote(preview)})"
     except Exception:
         return type(value).__name__

@@ -7,6 +7,7 @@ from hirefire_resource._types import Sampler
 from hirefire_resource.buffer import Buffer
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.errors import DuplicateDynoError, MissingSamplerError
+from hirefire_resource.log import quote
 from hirefire_resource.once import Once
 from hirefire_resource.source.cpu import CPU
 from hirefire_resource.source.http import HTTP
@@ -74,7 +75,7 @@ class Configuration:
             return
 
         raise MissingSamplerError(
-            f'config.dyno("{name}") could not be resolved: it needs a sampler '
+            f"config.dyno({quote(name)}) could not be resolved: it needs a sampler "
             "(job-queue metrics). Request queue time is always-on via platform web role "
             "or middleware traffic. CPU is always-on when process identity resolves. "
             'Bare config.dyno("web") is a no-op and can be removed.'
@@ -203,7 +204,7 @@ class Configuration:
     def _register(self, name: str, sampler: Sampler) -> None:
         if self.job_queues.find_by_name(name) is not None:
             raise DuplicateDynoError(
-                f"Duplicate declaration for {name!r}. Each dyno name takes one sampler."
+                f"Duplicate declaration for {quote(name)}. Each dyno name takes one sampler."
             )
 
         self.job_queues.append(JobQueue(name, sampler))
