@@ -30,6 +30,18 @@ def forbidden_paths(names):
     return bad
 
 
+def unexpected_paths(names, prefix, extra):
+    bad = []
+    for name in names:
+        rel = name.removeprefix(prefix)
+        in_package = rel.startswith("hirefire_resource/") and (
+            rel.endswith(".py") or rel == "hirefire_resource/py.typed"
+        )
+        if not in_package and rel not in extra:
+            bad.append(name)
+    return bad
+
+
 def project_version():
     for line in (ROOT / "pyproject.toml").read_text().splitlines():
         if line.startswith("version ="):
@@ -73,6 +85,12 @@ def main():
     )
     sdist_forbidden = forbidden_paths(sdist_names)
     require(not sdist_forbidden, "sdist packed forbidden path(s)", sdist_forbidden)
+    sdist_unexpected = unexpected_paths(
+        sdist_names,
+        f"hirefire_resource-{version}/",
+        {"README.md", "CHANGELOG.md", "LICENSE", "pyproject.toml", "PKG-INFO"},
+    )
+    require(not sdist_unexpected, "sdist packed unexpected path(s)", sdist_unexpected)
     print("sdist ok:", sdist.name)
 
     wheel = DIST / f"hirefire_resource-{version}-py3-none-any.whl"
@@ -104,6 +122,13 @@ def main():
     require(not outside, "wheel installs file(s) outside the package", outside)
     wheel_forbidden = forbidden_paths(wheel_names)
     require(not wheel_forbidden, "wheel packed forbidden path(s)", wheel_forbidden)
+    dist_info = f"hirefire_resource-{version}.dist-info/"
+    wheel_unexpected = unexpected_paths(
+        wheel_names,
+        "",
+        {dist_info + name for name in ("METADATA", "WHEEL", "RECORD", "licenses/LICENSE")},
+    )
+    require(not wheel_unexpected, "wheel packed unexpected path(s)", wheel_unexpected)
     print("wheel ok:", wheel.name)
 
 
