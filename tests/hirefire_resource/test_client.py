@@ -1017,3 +1017,27 @@ def test_a_connection_never_opens_a_socket_on_its_own(server, client):
     client.submit_samples("[]")
 
     assert client._connection.auto_open == 0
+
+
+def test_prepare_loads_the_idna_codec_and_makes_a_tls_context_once(monkeypatch):
+    made = []
+    monkeypatch.setattr(Client, "_prepared", False)
+    monkeypatch.setattr(client_module, "codecs", SimpleNamespace(lookup=made.append))
+    monkeypatch.setattr(ssl, "create_default_context", lambda: made.append("tls"))
+
+    Client.prepare()
+    Client.prepare()
+
+    assert made == ["idna", "tls"]
+
+
+def test_prepare_leaves_a_tls_failure_to_the_first_request(monkeypatch):
+    def fail():
+        raise ssl.SSLError("no certificates")
+
+    monkeypatch.setattr(Client, "_prepared", False)
+    monkeypatch.setattr(ssl, "create_default_context", fail)
+
+    Client.prepare()
+
+    assert Client._prepared

@@ -313,6 +313,25 @@ def test_starts_and_stops():
 
 
 @mocketize
+def test_a_start_prepares_the_client_in_the_calling_thread_before_a_loop_runs(
+    monkeypatch,
+):
+    Entry.single_register(Entry.POST, INGEST_URL, status=200)
+    seen = []
+
+    def prepare():
+        seen.append(
+            (threading.current_thread().name, loop_threads("hirefire-dispatch"))
+        )
+
+    monkeypatch.setattr(Client, "prepare", prepare)
+
+    assert configure_web_only().start() is True
+
+    assert seen == [(threading.main_thread().name, [])]
+
+
+@mocketize
 def test_a_failed_thread_spawn_leaves_the_dispatcher_retryable(caplog):
     caplog.set_level(logging.ERROR)
     Entry.single_register(Entry.POST, INGEST_URL, status=200)

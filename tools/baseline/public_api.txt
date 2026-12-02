@@ -25,6 +25,7 @@ hirefire_resource.client.Client.TIMEOUT  attribute = 5
 hirefire_resource.client.Client.__init__(self, configuration: 'Configuration', timeout: float = 5) -> None  method
 hirefire_resource.client.Client.close(self) -> None  method
 hirefire_resource.client.Client.discard_inherited(self) -> None  method
+hirefire_resource.client.Client.prepare(cls) -> None  classmethod
 hirefire_resource.client.Client.request_lease(self, process_id: str) -> hirefire_resource.client.Response  method
 hirefire_resource.client.Client.submit_samples(self, body: str) -> hirefire_resource.client.Response  method
 hirefire_resource.client.DEFAULT_URL = 'https://data.hirefire.io'  constant
@@ -88,6 +89,7 @@ hirefire_resource.configuration.JobQueues  (import from hirefire_resource.source
 hirefire_resource.configuration.MissingSamplerError  (import from hirefire_resource.errors)
 hirefire_resource.configuration.Once  (import from hirefire_resource.once)
 hirefire_resource.configuration.Sampler  (import from collections.abc)
+hirefire_resource.dispatcher.Client  (import from hirefire_resource.client)
 hirefire_resource.dispatcher.Dispatcher  class
 hirefire_resource.dispatcher.Dispatcher.JOIN_TIMEOUT  attribute = 5
 hirefire_resource.dispatcher.Dispatcher.__init__(self, configuration: 'Configuration') -> None  method

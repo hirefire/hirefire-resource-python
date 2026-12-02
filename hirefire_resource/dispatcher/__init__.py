@@ -3,6 +3,7 @@ import threading
 from typing import TYPE_CHECKING
 
 from hirefire_resource import plan, version
+from hirefire_resource.client import Client
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.log import safe_log
 
@@ -30,6 +31,7 @@ class Dispatcher:
             self.abandon_inherited_state()
 
         try:
+            Client.prepare()
             with self._mutex:
                 if self._stopping or self._healthy():
                     return False

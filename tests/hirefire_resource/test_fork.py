@@ -1,7 +1,9 @@
 import http.client
 import logging
 import os
+import signal
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -14,7 +16,11 @@ from hirefire_resource.client import Client
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.middleware import process_request_queue_time
-from tests.helpers import fork_and_report, set_HIREFIRE_TOKEN  # noqa: F401
+from tests.helpers import (  # noqa: F401
+    HIREFIRE_TOKEN,
+    fork_and_report,
+    set_HIREFIRE_TOKEN,
+)
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:This process .* is multi-threaded:DeprecationWarning"
@@ -34,9 +40,53 @@ LOCKS = {
 }
 
 
+FORK_AFTER_BOOT = """
+import logging, os, signal, ssl, sys, time
+from hirefire_resource import HireFire
+
+logging.getLogger("hirefire_resource").addHandler(logging.NullHandler())
+with HireFire.configure() as config:
+    config.dyno("worker", lambda: 1)
+time.sleep(float(sys.argv[1]))
+read_fd, write_fd = os.pipe()
+if os.fork() == 0:
+    signal.alarm(5)
+    ssl.create_default_context()
+    "host".encode("idna")
+    os.write(write_fd, b"ready")
+    os._exit(0)
+os.close(write_fd)
+sys.stdout.write(os.read(read_fd, 5).decode())
+sys.stdout.flush()
+os._exit(0)
+"""
+FORK_DELAYS = [
+    0,
+    0.001,
+    0.002,
+    0.003,
+    0.004,
+    0.005,
+    0.006,
+    0.008,
+    0.012,
+    0.02,
+    0.04,
+    0.08,
+]
+
 needs_waitid = pytest.mark.skipif(
     not hasattr(os, "waitid"), reason="os.waitid is missing on this platform"
 )
+
+
+def answer_of(boot):
+    try:
+        return boot.communicate(timeout=30)[0]
+    except subprocess.TimeoutExpired:
+        os.killpg(boot.pid, signal.SIGKILL)
+        boot.communicate()
+        return ""
 
 
 def handoff_threads():
@@ -307,6 +357,40 @@ def test_real_fork_restarts_child_and_stops_parent(monkeypatch, set_HIREFIRE_TOK
 
     assert report == "True"
     assert not HireFire.configuration.dispatcher.running()
+
+
+@pytest.mark.parametrize("dyno, first_pass_after", [("worker.1", 0), ("web.1", 1)])
+def test_a_child_forked_while_the_first_request_opens_can_open_tls_itself(
+    dyno, first_pass_after
+):
+    assert Session.PREFORK_WAIT == 1
+    boots = [
+        subprocess.Popen(
+            [
+                sys.executable,
+                "-W",
+                "ignore",
+                "-c",
+                FORK_AFTER_BOOT,
+                str(first_pass_after + delay),
+            ],
+            env={
+                **os.environ,
+                "HIREFIRE_TOKEN": HIREFIRE_TOKEN,
+                "HIREFIRE_DATA_URL": "https://127.0.0.1:9",
+                "DYNO": dyno,
+            },
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            start_new_session=True,
+        )
+        for delay in FORK_DELAYS
+    ]
+
+    answers = [answer_of(boot) for boot in boots]
+
+    assert answers == ["ready"] * len(FORK_DELAYS)
 
 
 def test_real_fork_keeps_job_only_parent_running(monkeypatch, set_HIREFIRE_TOKEN):

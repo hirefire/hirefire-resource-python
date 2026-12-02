@@ -1,3 +1,4 @@
+import codecs
 import http.client
 import io
 import os
@@ -100,6 +101,18 @@ class Client:
     MAX_BODY_BYTES = 131_072
     SEND_BYTES = 16_384
     KEEP_ALIVE_TIMEOUT = 60
+    _prepared = False
+
+    @classmethod
+    def prepare(cls) -> None:
+        if cls._prepared:
+            return
+        cls._prepared = True
+        try:
+            codecs.lookup("idna")
+            ssl.create_default_context()
+        except Exception:
+            pass
 
     def __init__(
         self, configuration: "Configuration", timeout: float = TIMEOUT

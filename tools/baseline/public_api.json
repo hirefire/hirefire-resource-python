@@ -123,6 +123,10 @@
             "kind": "method",
             "signature": "(self) -> None"
           },
+          "prepare": {
+            "kind": "classmethod",
+            "signature": "(cls) -> None"
+          },
           "request_lease": {
             "kind": "method",
             "signature": "(self, process_id: str) -> hirefire_resource.client.Response"
@@ -400,6 +404,10 @@
   },
   "hirefire_resource.dispatcher": {
     "names": {
+      "Client": {
+        "from": "hirefire_resource.client",
+        "kind": "import"
+      },
       "Dispatcher": {
         "bases": [],
         "kind": "class",
