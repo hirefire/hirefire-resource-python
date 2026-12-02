@@ -339,6 +339,24 @@ def test_reading_falls_back_to_proc_namespace_sum():
         assert source == "proc"
 
 
+def test_a_process_name_cut_inside_a_character_is_read_and_its_time_counted(
+    tmp_path, monkeypatch
+):
+    stats = {
+        "1": b"1 (python) S 0 1 1 0 -1 0 0 0 0 0 500 250 0 0 20 0 1 0 9 0 0\n",
+        "2": b"2 (traitement-caf\xc3) S 1 1 1 0 -1 0 0 0 0 0 150 100 0 0 20 0 1 0 9 0 0\n",
+    }
+    for pid, line in stats.items():
+        (tmp_path / pid).mkdir()
+        (tmp_path / pid / "stat").write_bytes(line)
+    monkeypatch.setattr(Usage, "CGROUP_V2_USAGE", str(tmp_path / "cpu.stat"))
+    monkeypatch.setattr(Usage, "CGROUP_V1_USAGE", str(tmp_path / "cpuacct.usage"))
+    monkeypatch.setattr(Usage, "PROC_STAT_GLOB", str(tmp_path / "[0-9]*" / "stat"))
+
+    with patch.object(Usage, "clock_ticks", return_value=100):
+        assert Usage.reading() == (10.0, "proc")
+
+
 def test_proc_namespace_seconds_none_without_proc():
     with patch("hirefire_resource.source.cpu.usage.glob.glob", return_value=[]):
         assert Usage.proc_namespace_seconds() is None

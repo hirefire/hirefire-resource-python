@@ -168,7 +168,7 @@ class Usage:
     def read(cls, path: str) -> str | None:
         try:
             if os.access(path, os.R_OK):
-                with open(path) as file:
+                with open(path, errors="replace") as file:
                     return file.read().strip()
         except OSError:
             return None
