@@ -20,7 +20,17 @@ keywords = [
     "worker",
     "dyno",
 ]
-dynamic = ["classifiers"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
+]
 
 [project.urls]
 Homepage = "https://hirefire.io"
@@ -37,17 +47,6 @@ include = [
     { path = "CHANGELOG.md", format = ["sdist"] },
     { path = "LICENSE", format = ["sdist"] },
     { path = "hirefire_resource/py.typed", format = ["sdist", "wheel"] },
-]
-classifiers = [
-    "Development Status :: 5 - Production/Stable",
-    "Intended Audience :: Developers",
-    "Operating System :: OS Independent",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
-    "Programming Language :: Python :: 3.14",
-    "Typing :: Typed",
 ]
 
 [tool.poetry.dependencies]
