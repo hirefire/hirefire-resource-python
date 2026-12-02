@@ -30,7 +30,7 @@ jobs:
           python-version: "3.14"
       - name: List matrix cells
         id: list
-        run: echo "list=$(pip install 'tox>=4,<5' >/dev/null && tox -l | jq -R -c -s 'split("\n") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
+        run: echo "list=$(pip install tox==4.15.1 >/dev/null && tox -l | jq -R -c -s 'split("\n") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
 
   check:
     runs-on: ubuntu-latest
@@ -45,7 +45,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install poetry
+          pip install poetry==2.5.1
           poetry install
       - name: Run check
         run: poetry run paver check
@@ -96,7 +96,7 @@ jobs:
         with:
           python-version: ${{ steps.python.outputs.version }}
       - name: Install tox
-        run: pip install 'tox>=4,<5'
+        run: pip install tox==4.15.1
       - name: Run tests
         run: tox -e ${{ matrix.env }}
 
@@ -121,7 +121,7 @@ jobs:
       - name: Install poetry
         run: |
           python -m pip install --upgrade pip
-          pip install poetry
+          pip install poetry==2.5.1
       - name: Verify tag is on master
         run: |
           git fetch --depth=1 origin master
