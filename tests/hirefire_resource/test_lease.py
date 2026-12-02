@@ -1382,7 +1382,9 @@ def test_a_request_that_fails_after_a_newer_one_was_granted_leaves_that_grant_in
 def test_a_server_error_that_arrives_after_a_newer_grant_leaves_that_grant_in_place():
     lease = Lease(HireFire.configuration)
 
-    with newer_request_wins(lease, lambda: ClientResponse(500, {})):
+    with newer_request_wins(
+        lease, lambda: ClientResponse(500, email.message.Message())
+    ):
         with pytest.raises(RequestError, match="500 status"):
             lease.request_if_due(hold=lambda _plan: True)
 

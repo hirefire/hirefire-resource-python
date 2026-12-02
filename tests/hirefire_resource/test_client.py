@@ -225,6 +225,20 @@ def test_submit_samples_returns_the_response_of_a_success(client, set_HIREFIRE_T
     assert not response.too_large()
 
 
+def test_a_header_is_read_as_its_values_joined_and_without_space_around_them():
+    headers = email.message.Message()
+    headers["HireFire-Lease-TTL"] = " 30 "
+    headers["HireFire-Dispatch-Frequency"] = "5"
+    headers["HireFire-Dispatch-Frequency"] = "7"
+    response = Response(200, headers)
+
+    assert response.header("HireFire-Lease-TTL") == "30"
+    assert response.header("hirefire-dispatch-frequency") == "5, 7"
+    assert response.header("HireFire-Sample-Frequency") == ""
+    assert response.integer("HireFire-Lease-TTL") == 30
+    assert response.integer("HireFire-Dispatch-Frequency") is None
+
+
 @pytest.mark.parametrize("status", [199, 300])
 def test_a_status_next_to_the_2xx_range_is_not_ok(status):
     assert not Response(status, email.message.Message()).ok()

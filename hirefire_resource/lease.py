@@ -70,7 +70,7 @@ class Lease:
         if response is None:
             return False
 
-        granted = response.headers.get("HireFire-Lease-Granted") == "true"
+        granted = response.header("HireFire-Lease-Granted") == "true"
         grant = (
             self._parse_grant_body(response.body)
             if granted

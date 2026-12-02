@@ -193,6 +193,39 @@ def test_a_plan_that_asks_for_a_trace_gets_one_with_the_sample(wire):
     assert [op["strategy"] for op in trace["ops"]] == ["jqs"]
 
 
+def raw_grant(*granted):
+    body = json.dumps(WORKER_PLAN)
+    lines = [
+        "HTTP/1.1 200 OK",
+        "Content-Type: application/json",
+        f"Content-Length: {len(body)}",
+        *[f"HireFire-Lease-Granted: {value}" for value in granted],
+        "HireFire-Lease-TTL: 5",
+        "HireFire-Sample-Frequency: 15",
+    ]
+    return {"raw": ("\r\n".join(lines) + "\r\n\r\n" + body).encode()}
+
+
+def test_a_grant_header_with_space_after_its_value_is_a_grant(wire):
+    wire.lease = raw_grant("true  ")
+
+    with HireFire.configure() as config:
+        config.dyno("worker", lambda: 42)
+
+    assert wire.wait_for_request(INGEST, containing="jqs")
+
+
+def test_a_grant_header_that_arrives_twice_is_no_grant(wire, frozen_clock):
+    wire.lease = raw_grant("true", "true")
+
+    with HireFire.configure() as config:
+        config.dyno("worker", lambda: 42)
+    wire.wait_for_request(LEASE)
+    HireFire.configuration.stop_dispatcher()
+
+    assert wire.server.paths() == [LEASE]
+
+
 def test_a_process_that_is_not_granted_the_lease_reports_no_job_metrics(
     wire, frozen_clock
 ):

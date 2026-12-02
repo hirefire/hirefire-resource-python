@@ -38,8 +38,12 @@ class Response:
     def too_large(self) -> bool:
         return self.status == 413
 
+    def header(self, name: str) -> str:
+        values = self.headers.get_all(name) or []
+        return ", ".join(str(value) for value in values).strip()
+
     def integer(self, name: str) -> int | None:
-        text = str(self.headers.get(name) or "").strip()
+        text = self.header(name)
         if not (text.isascii() and text.isdigit()):
             return None
         try:

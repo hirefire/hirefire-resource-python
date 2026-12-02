@@ -1,3 +1,4 @@
+import email.message
 import json
 import logging
 import os
@@ -147,7 +148,10 @@ def test_ingest_bodies_read_a_request_whose_body_arrived():
 
 
 def answer(status=200, headers=None):
-    return ClientResponse(status=status, headers=headers or {})
+    message = email.message.Message()
+    for name, value in (headers or {}).items():
+        message[name] = value
+    return ClientResponse(status=status, headers=message)
 
 
 @contextmanager
