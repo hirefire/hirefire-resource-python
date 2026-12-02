@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tools_common as common
 
 PASSED_ENV = "PYTEST_ADDOPTS,TOOLS_SEED,TOOLS_RECORD,COVERAGE_FILE,PYTHONPATH"
-SERVICE_ENV = "REDIS_URL,AMQP_URL"
+SERVICE_ENV = "REDIS_PORT,RABBITMQ_PORT,REDIS_URL,AMQP_URL"
 MAX_LANES = 4
 
 
