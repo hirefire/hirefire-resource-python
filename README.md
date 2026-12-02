@@ -28,6 +28,10 @@ Django 6 requires Python 3.12+.
 
 The test suite runs against the newest release of each supported major version of each runtime and library. Older versions may still work, but are not officially supported.
 
+**Connections on Heroku:**
+
+On a Heroku dyno, RQ samples and Dramatiq samples that connect by URL over `rediss://` do so without certificate verification, because Heroku Key-Value Store uses certificates that no trust store knows. This holds for every Redis that such a sample reaches from a dyno. An explicit setting always wins: an `ssl_cert_reqs` parameter in the URL, for example `?ssl_cert_reqs=required` to verify the certificate. Celery samples, and Dramatiq samples through the broker of the application, use the TLS settings of that broker.
+
 **Types:**
 
 The package ships inline PEP 484 type hints and a `py.typed` marker (PEP 561).
