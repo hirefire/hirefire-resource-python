@@ -2,7 +2,7 @@ import logging
 import os
 import re
 
-_USERINFO = re.compile(r"(://)[^?\s]*@")
+_USERINFO = re.compile(r"(://)\S*@")
 
 
 def redact(text: str) -> str:

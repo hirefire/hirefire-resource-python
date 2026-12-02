@@ -168,13 +168,20 @@ def test_format_error_strips_url_userinfo():
         ("redis://:p/ss@host:6379/0", "redis://***@host:6379/0"),
         ("rediss://:pa@ss@host:6379", "rediss://***@host:6379"),
         ("amqp://guest:gu%40est@host//", "amqp://***@host//"),
+        ("redis://:pa?ss@host:6379/0", "redis://***@host:6379/0"),
+        ("redis://:pa#ss@host:6379/0", "redis://***@host:6379/0"),
         ("no reply from redis://host:6379/0", "no reply from redis://host:6379/0"),
-        ("redis://host:6379/0?name=a@b", "redis://host:6379/0?name=a@b"),
         ("http://host/path failed for a@b", "http://host/path failed for a@b"),
     ],
 )
 def test_format_error_hides_the_credentials_of_a_url_and_nothing_else(text, expected):
     assert format_error(RuntimeError(text)) == f"RuntimeError: {expected}"
+
+
+def test_format_error_hides_a_url_up_to_its_last_at_sign():
+    error = RuntimeError("redis://host:6379/0?name=a@b failed")
+
+    assert format_error(error) == "RuntimeError: redis://***@b failed"
 
 
 def test_format_error_keeps_an_error_text_on_one_line():
