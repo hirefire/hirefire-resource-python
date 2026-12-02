@@ -8,7 +8,7 @@ import tools_common as common
 
 
 def main():
-    prefix = sys.argv[1] if len(sys.argv) > 1 else "stress-"
+    prefix = sys.argv[1] if len(sys.argv) > 1 else ""
     runs = sorted(
         path
         for path in common.RESULTS.glob(f"{prefix}*/summary.json")
