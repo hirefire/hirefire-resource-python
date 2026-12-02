@@ -110,12 +110,14 @@ class Configuration:
         return bool(self._http_active or identity.platform_http_role())
 
     def samples_requests(self) -> bool:
-        return self._request_source is not None or self.token is not None
+        return self._request_source is not None or (
+            self.token is not None and not identity.one_off()
+        )
 
     def sample_request_queue_time(self, value: int) -> None:
         source = self._request_source
         if source is None:
-            if not self.token:
+            if not self.token or identity.one_off():
                 return
             self.mark_http_active()
             source = self.http_source()

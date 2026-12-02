@@ -3,6 +3,8 @@ import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from hirefire_resource import HireFire, host, identity
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.middleware import (
@@ -319,6 +321,22 @@ def test_a_request_without_a_token_reads_no_header():
     process_request_queue_time(extract=lambda: read.append(1))
 
     assert read == []
+
+
+@pytest.mark.parametrize("dyno", ["run.4821", "release.7310"])
+def test_a_request_in_a_one_off_dyno_is_not_measured_and_starts_nothing(
+    dyno, set_HIREFIRE_TOKEN, monkeypatch
+):
+    monkeypatch.setenv("DYNO", dyno)
+    read = []
+
+    with patch.object(Dispatcher, "start") as start:
+        process_request_queue_time(extract=lambda: read.append(1))
+        HireFire.configuration.sample_request_queue_time(5)
+
+    assert read == []
+    start.assert_not_called()
+    assert HireFire.configuration.buffer.flush() == {}
 
 
 def test_ignores_non_finite_request_start_headers():
