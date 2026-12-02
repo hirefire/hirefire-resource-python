@@ -22,6 +22,8 @@ This package integrates Python applications running on [Heroku] with [HireFire]'
 
 Celery, RQ, and Dramatiq sampling use the application's broker driver (Redis or AMQP).
 
+On RabbitMQ 4.3 or later, use Celery 5.7 or later. Older Celery declares queues for its remote control that RabbitMQ refuses by default, so its workers do not start. With the remote control of the workers turned off, the client cannot count the tasks the workers hold: pass `skip_working=True` so that the job queue size counts the tasks in the broker alone.
+
 Django 6 requires Python 3.12+.
 
 The test suite runs against the newest release of each supported major version of each runtime and library. Older versions may still work, but are not officially supported.
