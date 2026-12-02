@@ -46,7 +46,7 @@ class HireFire:
 
             with cls._handoff_lock:
                 cls.configuration.stop_dispatcher(flush=False)
-                if hasattr(os, "waitid"):
+                if cls.configuration.token and hasattr(os, "waitid"):
                     cls._handed_over = True
                     cls._handoff_watch = cls._handoff_watch or cls._watch_handoff()
         except Exception as error:

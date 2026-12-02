@@ -516,6 +516,21 @@ def test_a_web_process_that_handed_over_stays_stopped_while_its_child_lives(
 
 
 @needs_waitid
+def test_a_web_process_without_a_token_starts_no_watch_when_it_forks(
+    monkeypatch, children
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    fork, release = children
+
+    fork()
+    watching = handoff_threads()
+    release()
+
+    assert watching == []
+    assert not HireFire._handed_over
+
+
+@needs_waitid
 def test_a_child_that_has_exited_and_was_not_waited_for_keeps_its_parent_stopped(
     web_process,
 ):
