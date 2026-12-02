@@ -36,6 +36,17 @@ The package ships inline PEP 484 type hints and a `py.typed` marker (PEP 561).
 
 Changelog lives in [CHANGELOG.md](CHANGELOG.md). Setup instructions for supported web frameworks and worker libraries are provided in the HireFire UI during installation.
 
+## Upgrading from 1.x
+
+Version 2.0 pushes metrics to HireFire, where 1.x answered a poll. The app sends them to `data.hirefire.io` over HTTPS, so a network policy that limits outbound traffic has to allow that host.
+
+- **Requirements:** Python 3.11 or later, and Django 4 or later.
+- **Required changes:** The Flask and Quart middleware wrap the inner app: `app.wsgi_app = HireFireMiddleware(app.wsgi_app)` and `app.asgi_app = HireFireMiddleware(app.asgi_app)`. A `config.dyno` call that passes the sampler by keyword names it `sampler`, where 1.x named it `proc`. A sampler that returns a coroutine runs on the metrics thread in an event loop of its own, so it cannot use a client that is bound to the event loop of the app.
+- **Lines that can go:** `config.dyno("web")` without a sampler, which does nothing now.
+- **Metrics that read differently:** RQ `job_queue_size` includes running jobs, and `skip_working=True` leaves them out.
+
+Every change is listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## Development
 
 Requires [Docker](https://www.docker.com/) and [mise](https://mise.jdx.dev/). Redis and RabbitMQ for the macro tests run in containers, and mise installs the pinned Python versions from `.tool-versions`. `bin/services up` starts them on Docker-assigned free host ports recorded in a git-ignored `.env` (read by the test suite). `bin/services down` stops them and removes `.env`. Because the ports are assigned fresh at startup, multiple worktrees can run side by side without conflicting with each other or with any system-wide databases.
