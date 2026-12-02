@@ -41,6 +41,10 @@
         "bases": [],
         "kind": "class",
         "members": {
+          "EMPTY_BUCKET": {
+            "kind": "attribute",
+            "value": "{'sum': 0.0, 'count': 0}"
+          },
           "SAMPLE_COUNT_LIMIT": {
             "kind": "attribute",
             "value": "1000000"
@@ -49,7 +53,7 @@
             "kind": "method",
             "signature": "(self, ttl: int = 60) -> None"
           },
-          "discard_inherited": {
+          "discard": {
             "kind": "method",
             "signature": "(self) -> None"
           },
@@ -58,10 +62,6 @@
             "signature": "(self) -> dict[str, dict[str, dict[int, typing.Any]]]"
           },
           "reinit_after_fork": {
-            "kind": "method",
-            "signature": "(self) -> None"
-          },
-          "reinit_locks_after_fork": {
             "kind": "method",
             "signature": "(self) -> None"
           },
@@ -87,6 +87,10 @@
   },
   "hirefire_resource.client": {
     "names": {
+      "Any": {
+        "from": "typing",
+        "kind": "import"
+      },
       "Client": {
         "bases": [],
         "kind": "class",
@@ -95,11 +99,27 @@
             "kind": "attribute",
             "value": "60"
           },
+          "MAX_BODY_BYTES": {
+            "kind": "attribute",
+            "value": "131072"
+          },
+          "SEND_BYTES": {
+            "kind": "attribute",
+            "value": "16384"
+          },
+          "TIMEOUT": {
+            "kind": "attribute",
+            "value": "5"
+          },
           "__init__": {
             "kind": "method",
-            "signature": "(self, timeout: int = 5) -> None"
+            "signature": "(self, configuration: 'Configuration', timeout: float = 5) -> None"
           },
           "close": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
+          "discard_inherited": {
             "kind": "method",
             "signature": "(self) -> None"
           },
@@ -109,28 +129,79 @@
           },
           "submit_samples": {
             "kind": "method",
-            "signature": "(self, body: str) -> 'Response | None | str'"
+            "signature": "(self, body: str) -> hirefire_resource.client.Response"
           }
         }
+      },
+      "DEFAULT_URL": {
+        "kind": "constant",
+        "value": "'https://data.hirefire.io'"
+      },
+      "Deadline": {
+        "bases": [],
+        "kind": "class",
+        "members": {
+          "__init__": {
+            "kind": "method",
+            "signature": "(self, seconds: float) -> None"
+          },
+          "apply": {
+            "kind": "method",
+            "signature": "(self, sock: socket.socket) -> None"
+          }
+        }
+      },
+      "DeadlineReader": {
+        "bases": [
+          "RawIOBase"
+        ],
+        "kind": "class",
+        "members": {
+          "__init__": {
+            "kind": "method",
+            "signature": "(self, file: Any, sock: socket.socket, deadline: hirefire_resource.client.Deadline) -> None"
+          },
+          "close": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
+          "readable": {
+            "kind": "method",
+            "signature": "(self) -> bool"
+          },
+          "readinto": {
+            "kind": "method",
+            "signature": "(self, buffer: Any) -> int"
+          }
+        }
+      },
+      "DeadlineResponse": {
+        "bases": [
+          "HTTPResponse"
+        ],
+        "kind": "class",
+        "members": {
+          "__init__": {
+            "kind": "method",
+            "signature": "(self, sock: socket.socket, deadline: hirefire_resource.client.Deadline, **options: Any) -> None"
+          }
+        }
+      },
+      "LOCAL_HOSTS": {
+        "kind": "constant",
+        "value": "('localhost', '127.0.0.1', '::1')"
       },
       "Message": {
         "from": "email.message",
         "kind": "import"
-      },
-      "PAYLOAD_TOO_LARGE": {
-        "kind": "constant",
-        "value": "'payload_too_large'"
       },
       "ParseResult": {
         "from": "urllib.parse",
         "kind": "import"
       },
       "RequestError": {
-        "bases": [
-          "Exception"
-        ],
-        "kind": "class",
-        "members": {}
+        "from": "hirefire_resource.errors",
+        "kind": "import"
       },
       "Response": {
         "bases": [],
@@ -143,12 +214,32 @@
           "body": {
             "kind": "attribute",
             "value": "''"
+          },
+          "integer": {
+            "kind": "method",
+            "signature": "(self, name: str) -> int | None"
+          },
+          "ok": {
+            "kind": "method",
+            "signature": "(self) -> bool"
+          },
+          "too_large": {
+            "kind": "method",
+            "signature": "(self) -> bool"
+          },
+          "unauthorized": {
+            "kind": "method",
+            "signature": "(self) -> bool"
           }
         }
       },
       "STALE_CONNECTION_ERRORS": {
         "kind": "constant",
         "value": "(<class 'http.client.RemoteDisconnected'>, <class 'http.client.BadStatusLine'>, <class 'http.client.IncompleteRead'>, <c"
+      },
+      "TYPE_CHECKING": {
+        "kind": "constant",
+        "value": "False"
       },
       "VERSION": {
         "kind": "constant",
@@ -160,6 +251,10 @@
       },
       "dataclass": {
         "from": "dataclasses",
+        "kind": "import"
+      },
+      "partial": {
+        "from": "functools",
         "kind": "import"
       },
       "urlparse": {
@@ -215,6 +310,10 @@
             "kind": "method",
             "signature": "(self) -> hirefire_resource.source.http.HTTP | None"
           },
+          "logger": {
+            "kind": "property (settable)",
+            "signature": "(self) -> logging.Logger"
+          },
           "mark_http_active": {
             "kind": "method",
             "signature": "(self) -> None"
@@ -231,7 +330,11 @@
             "kind": "method",
             "signature": "(self) -> bool"
           },
-          "rqt_liveness": {
+          "sample_request_queue_time": {
+            "kind": "method",
+            "signature": "(self, value: int) -> None"
+          },
+          "samples_requests": {
             "kind": "method",
             "signature": "(self) -> bool"
           },
@@ -246,6 +349,14 @@
           "token": {
             "kind": "property (settable)",
             "signature": "(self) -> str | None"
+          },
+          "unlock_after_fork": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
+          "warn_plain_http_data_url_once": {
+            "kind": "method",
+            "signature": "(self, host: str | None) -> None"
           }
         }
       },
@@ -269,87 +380,35 @@
         "from": "hirefire_resource.source.job_queues",
         "kind": "import"
       },
-      "MAX_NAME_BYTES": {
-        "kind": "constant",
-        "value": "128"
-      },
       "MissingSamplerError": {
         "from": "hirefire_resource.errors",
         "kind": "import"
       },
-      "Sampler": {
-        "from": "collections.abc",
+      "Once": {
+        "from": "hirefire_resource.once",
         "kind": "import"
       },
-      "safe_log": {
-        "from": "hirefire_resource.log",
+      "Sampler": {
+        "from": "collections.abc",
         "kind": "import"
       }
     }
   },
   "hirefire_resource.dispatcher": {
     "names": {
-      "Any": {
-        "from": "typing",
-        "kind": "import"
-      },
-      "Buffer": {
-        "from": "hirefire_resource.buffer",
-        "kind": "import"
-      },
-      "Callable": {
-        "from": "typing",
-        "kind": "import"
-      },
-      "Client": {
-        "from": "hirefire_resource.client",
-        "kind": "import"
-      },
       "Dispatcher": {
         "bases": [],
         "kind": "class",
         "members": {
-          "DEFAULT_DISPATCH_FREQUENCY": {
-            "kind": "attribute",
-            "value": "1"
-          },
           "JOIN_TIMEOUT": {
             "kind": "attribute",
             "value": "5"
           },
-          "MAX_DISPATCH_FREQUENCY": {
-            "kind": "attribute",
-            "value": "30"
-          },
-          "METRIC_VALUE_LIMIT": {
-            "kind": "attribute",
-            "value": "1000000000000000.0"
-          },
-          "PAYLOAD_SIZE_LIMIT": {
-            "kind": "attribute",
-            "value": "131072"
-          },
-          "RQT_BACKFILL_LIMIT": {
-            "kind": "attribute",
-            "value": "60"
-          },
-          "SAMPLE_COUNT_LIMIT": {
-            "kind": "attribute",
-            "value": "1000000"
-          },
-          "WARN_MAP_LIMIT": {
-            "kind": "attribute",
-            "value": "256"
-          },
           "__init__": {
             "kind": "method",
-            "signature": "(self) -> None"
+            "signature": "(self, configuration: 'Configuration') -> None"
           },
           "abandon_inherited_state": {
-            "kind": "method",
-            "signature": "(self) -> None"
-          },
-          "ensure_job_queue_loop": {
             "kind": "method",
             "signature": "(self) -> None"
           },
@@ -367,16 +426,92 @@
           }
         }
       },
+      "Session": {
+        "from": "hirefire_resource.dispatcher.session",
+        "kind": "import"
+      },
+      "TYPE_CHECKING": {
+        "kind": "constant",
+        "value": "False"
+      },
+      "safe_log": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      }
+    }
+  },
+  "hirefire_resource.dispatcher.payload": {
+    "names": {
+      "Any": {
+        "from": "typing",
+        "kind": "import"
+      },
+      "Buffer": {
+        "from": "hirefire_resource.buffer",
+        "kind": "import"
+      },
+      "Callable": {
+        "from": "collections.abc",
+        "kind": "import"
+      },
+      "METRIC_VALUE_LIMIT": {
+        "kind": "constant",
+        "value": "1000000000000000.0"
+      },
+      "RQT": {
+        "kind": "constant",
+        "value": "'rqt'"
+      },
+      "RQT_BACKFILL_LIMIT": {
+        "kind": "constant",
+        "value": "60"
+      },
+      "Series": {
+        "kind": "constant",
+        "value": "dict[str, dict[str, dict[int, typing.Any]]]"
+      },
+      "build": {
+        "kind": "function",
+        "signature": "(data: dict[str, dict[str, dict[int, typing.Any]]], *, liveness: str | None, since: int | None, trace: dict[str, Any] | None, omitted: collections.abc.Callable[[str, str], None]) -> tuple[list[dict[str, typing.Any]], int | None]"
+      },
+      "rqt": {
+        "from": "hirefire_resource.strategy",
+        "kind": "import"
+      },
+      "traced": {
+        "kind": "function",
+        "signature": "(entries: list[dict[str, typing.Any]]) -> bool"
+      },
+      "without_trace": {
+        "kind": "function",
+        "signature": "(entries: list[dict[str, typing.Any]]) -> list[dict[str, typing.Any]]"
+      }
+    }
+  },
+  "hirefire_resource.dispatcher.session": {
+    "names": {
+      "Any": {
+        "from": "typing",
+        "kind": "import"
+      },
+      "Callable": {
+        "from": "collections.abc",
+        "kind": "import"
+      },
+      "Client": {
+        "from": "hirefire_resource.client",
+        "kind": "import"
+      },
+      "FailureLog": {
+        "from": "hirefire_resource.failure_log",
+        "kind": "import"
+      },
       "Lease": {
         "from": "hirefire_resource.lease",
         "kind": "import"
       },
-      "PAYLOAD_TOO_LARGE": {
-        "kind": "constant",
-        "value": "'payload_too_large'"
-      },
-      "Probe": {
-        "from": "hirefire_resource.probe",
+      "Once": {
+        "from": "hirefire_resource.once",
         "kind": "import"
       },
       "RQT": {
@@ -387,25 +522,139 @@
         "from": "hirefire_resource.client",
         "kind": "import"
       },
+      "Sampler": {
+        "from": "hirefire_resource.sampler",
+        "kind": "import"
+      },
+      "Series": {
+        "kind": "constant",
+        "value": "dict[str, dict[str, dict[int, typing.Any]]]"
+      },
+      "Session": {
+        "bases": [],
+        "kind": "class",
+        "members": {
+          "BACKOFF_DOUBLINGS": {
+            "kind": "attribute",
+            "value": "5"
+          },
+          "DEFAULT_DISPATCH_FREQUENCY": {
+            "kind": "attribute",
+            "value": "1"
+          },
+          "MAX_DISPATCH_FREQUENCY": {
+            "kind": "attribute",
+            "value": "30"
+          },
+          "PAYLOAD_SIZE_LIMIT": {
+            "kind": "attribute",
+            "value": "131072"
+          },
+          "PREFORK_WAIT": {
+            "kind": "attribute",
+            "value": "1"
+          },
+          "SAMPLE_ROUND_LIMIT": {
+            "kind": "attribute",
+            "value": "60"
+          },
+          "STALL_LIMIT": {
+            "kind": "attribute",
+            "value": "10"
+          },
+          "TICK": {
+            "kind": "attribute",
+            "value": "1"
+          },
+          "__init__": {
+            "kind": "method",
+            "signature": "(self, configuration: 'Configuration', after: 'Session | None' = None) -> None"
+          },
+          "abandon": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
+          "alive": {
+            "kind": "method",
+            "signature": "(self) -> bool"
+          },
+          "close": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
+          "discard_inherited": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
+          "flush": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
+          "halt": {
+            "kind": "method",
+            "signature": "(self, handoff: bool = False) -> None"
+          },
+          "join": {
+            "kind": "method",
+            "signature": "(self, timeout: float) -> bool"
+          },
+          "live": {
+            "kind": "method",
+            "signature": "(self) -> bool"
+          },
+          "renew": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
+          "report": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
+          "sample": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
+          "sampling": {
+            "kind": "method",
+            "signature": "(self) -> bool"
+          },
+          "start": {
+            "kind": "method",
+            "signature": "(self) -> 'Session'"
+          }
+        }
+      },
       "TYPE_CHECKING": {
         "kind": "constant",
         "value": "False"
+      },
+      "Trace": {
+        "kind": "constant",
+        "value": "dict[str, typing.Any]"
       },
       "format_error": {
         "from": "hirefire_resource.log",
         "kind": "import"
       },
-      "rqt": {
-        "from": "hirefire_resource.strategy",
+      "safe_log": {
+        "from": "hirefire_resource.log",
         "kind": "import"
       },
-      "safe_log": {
+      "verbose": {
         "from": "hirefire_resource.log",
         "kind": "import"
       }
     }
   },
   "hirefire_resource.errors": {
+    "all": [
+      "DuplicateDynoError",
+      "MissingQueueError",
+      "MissingSamplerError",
+      "RequestError",
+      "SampleIncompleteError",
+      "SampleNotReadyError"
+    ],
     "names": {
       "DuplicateDynoError": {
         "bases": [
@@ -433,6 +682,13 @@
         "kind": "class",
         "members": {}
       },
+      "RequestError": {
+        "bases": [
+          "Exception"
+        ],
+        "kind": "class",
+        "members": {}
+      },
       "SampleIncompleteError": {
         "bases": [
           "Exception"
@@ -449,8 +705,54 @@
       }
     }
   },
+  "hirefire_resource.failure_log": {
+    "names": {
+      "FailureLog": {
+        "bases": [],
+        "kind": "class",
+        "members": {
+          "INTERVAL": {
+            "kind": "attribute",
+            "value": "60"
+          },
+          "__init__": {
+            "kind": "method",
+            "signature": "(self, label: str, configuration: 'Configuration') -> None"
+          },
+          "failed": {
+            "kind": "method",
+            "signature": "(self, error: BaseException) -> None"
+          },
+          "record": {
+            "kind": "method",
+            "signature": "(self, message: str) -> None"
+          },
+          "recovered": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          }
+        }
+      },
+      "TYPE_CHECKING": {
+        "kind": "constant",
+        "value": "False"
+      },
+      "format_error": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      },
+      "safe_log": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      }
+    }
+  },
   "hirefire_resource.hirefire": {
     "names": {
+      "Any": {
+        "from": "typing",
+        "kind": "import"
+      },
       "Configuration": {
         "from": "hirefire_resource.configuration",
         "kind": "import"
@@ -493,6 +795,10 @@
         "from": "collections.abc",
         "kind": "import"
       },
+      "Session": {
+        "from": "hirefire_resource.dispatcher.session",
+        "kind": "import"
+      },
       "contextmanager": {
         "from": "contextlib",
         "kind": "import"
@@ -503,8 +809,36 @@
       }
     }
   },
+  "hirefire_resource.host": {
+    "names": {
+      "Any": {
+        "from": "typing",
+        "kind": "import"
+      },
+      "under_uwsgi": {
+        "kind": "function",
+        "signature": "() -> bool"
+      },
+      "uwsgi": {
+        "kind": "constant",
+        "value": "None"
+      },
+      "uwsgi_parent": {
+        "kind": "function",
+        "signature": "() -> bool"
+      }
+    }
+  },
   "hirefire_resource.identity": {
     "names": {
+      "MAX_NAME_BYTES": {
+        "kind": "constant",
+        "value": "128"
+      },
+      "ONE_OFF_DYNOS": {
+        "kind": "constant",
+        "value": "('run', 'release')"
+      },
       "explicit": {
         "kind": "function",
         "signature": "() -> str | None"
@@ -518,6 +852,10 @@
         "signature": "() -> str | None"
       },
       "heroku_web_process": {
+        "kind": "function",
+        "signature": "() -> bool"
+      },
+      "one_off": {
         "kind": "function",
         "signature": "() -> bool"
       },
@@ -557,25 +895,25 @@
         "from": "hirefire_resource.client",
         "kind": "import"
       },
+      "FailureLog": {
+        "from": "hirefire_resource.failure_log",
+        "kind": "import"
+      },
       "Lease": {
         "bases": [],
         "kind": "class",
         "members": {
+          "DROP_WAIT": {
+            "kind": "attribute",
+            "value": "60"
+          },
           "GrantBody": {
             "kind": "class",
-            "signature": "(job_queues: list[dict[str, typing.Any]], trace: bool = False) -> None"
-          },
-          "MAX_BODY_BYTES": {
-            "kind": "attribute",
-            "value": "131072"
+            "signature": "(job_queues: list[dict[str, typing.Any]], trace: bool) -> None"
           },
           "MAX_JOB_QUEUES": {
             "kind": "attribute",
             "value": "256"
-          },
-          "MAX_NAME_BYTES": {
-            "kind": "attribute",
-            "value": "128"
           },
           "SAMPLE_FREQUENCY_BOUNDS": {
             "kind": "attribute",
@@ -587,7 +925,7 @@
           },
           "__init__": {
             "kind": "method",
-            "signature": "(self) -> None"
+            "signature": "(self, configuration: 'Configuration') -> None"
           },
           "close": {
             "kind": "method",
@@ -597,13 +935,17 @@
             "kind": "method",
             "signature": "(self) -> None"
           },
+          "discard_inherited": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
           "granted": {
             "kind": "method",
             "signature": "(self) -> bool"
           },
           "request_if_due": {
             "kind": "method",
-            "signature": "(self, hold: collections.abc.Callable[[list[dict[str, typing.Any]]], bool]) -> None"
+            "signature": "(self, hold: collections.abc.Callable[[list[dict[str, typing.Any]]], bool]) -> bool"
           },
           "sample_if_due": {
             "kind": "method",
@@ -615,16 +957,28 @@
           }
         }
       },
+      "MAX_NAME_BYTES": {
+        "kind": "constant",
+        "value": "128"
+      },
       "RequestError": {
+        "from": "hirefire_resource.errors",
+        "kind": "import"
+      },
+      "Response": {
         "from": "hirefire_resource.client",
         "kind": "import"
+      },
+      "TYPE_CHECKING": {
+        "kind": "constant",
+        "value": "False"
       },
       "dataclass": {
         "from": "dataclasses",
         "kind": "import"
       },
-      "safe_log": {
-        "from": "hirefire_resource.log",
+      "presence": {
+        "from": "hirefire_resource.identity",
         "kind": "import"
       }
     }
@@ -635,9 +989,17 @@
         "kind": "function",
         "signature": "(error: BaseException) -> str"
       },
+      "redact": {
+        "kind": "function",
+        "signature": "(text: str) -> str"
+      },
       "safe_log": {
         "kind": "function",
         "signature": "(logger: object, level: str, message: str) -> None"
+      },
+      "verbose": {
+        "kind": "function",
+        "signature": "() -> bool"
       }
     }
   },
@@ -645,6 +1007,14 @@
     "names": {}
   },
   "hirefire_resource.macro.celery": {
+    "all": [
+      "async_job_queue_latency",
+      "async_job_queue_size",
+      "async_job_queue_working",
+      "job_queue_latency",
+      "job_queue_size",
+      "job_queue_working"
+    ],
     "names": {
       "AMQP_AVAILABLE": {
         "kind": "constant",
@@ -670,6 +1040,10 @@
         "from": "typing",
         "kind": "import"
       },
+      "JQS": {
+        "kind": "constant",
+        "value": "'jqs'"
+      },
       "SampleIncompleteError": {
         "from": "hirefire_resource.errors",
         "kind": "import"
@@ -688,7 +1062,7 @@
       },
       "async_job_queue_latency": {
         "kind": "async function",
-        "signature": "(*queues: str, broker_url: str | None = None) -> float"
+        "signature": "(*queues: str, broker_url: str | None = None, celery_app: 'Celery | None' = None) -> float"
       },
       "async_job_queue_size": {
         "kind": "async function",
@@ -697,6 +1071,10 @@
       "async_job_queue_working": {
         "kind": "async function",
         "signature": "(*queues: str, broker_url: str | None = None, celery_app: 'Celery | None' = None) -> int"
+      },
+      "attach": {
+        "from": "hirefire_resource.plan.hooks",
+        "kind": "import"
       },
       "before_sample_job_queues": {
         "from": "hirefire_resource.plan.hooks",
@@ -724,7 +1102,7 @@
       },
       "job_queue_latency": {
         "kind": "function",
-        "signature": "(*queues: str, broker_url: str | None = None) -> float"
+        "signature": "(*queues: str, broker_url: str | None = None, celery_app: 'Celery | None' = None) -> float"
       },
       "job_queue_size": {
         "kind": "function",
@@ -754,13 +1132,25 @@
         "kind": "function",
         "signature": "(strategy: object, options: object) -> dict[str, typing.Any]"
       },
+      "plan_source": {
+        "kind": "function",
+        "signature": "(broker_url: str | None = None, celery_app: 'Celery | None' = None) -> str"
+      },
       "queues_required": {
         "kind": "function",
         "signature": "() -> bool"
       },
+      "redact": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      },
       "reinit_after_fork": {
         "kind": "function",
         "signature": "() -> None"
+      },
+      "release": {
+        "from": "hirefire_resource.plan.hooks",
+        "kind": "import"
       },
       "run_at_header_signal": {
         "kind": "function",
@@ -781,6 +1171,12 @@
     }
   },
   "hirefire_resource.macro.dramatiq": {
+    "all": [
+      "async_job_queue_latency",
+      "async_job_queue_size",
+      "job_queue_latency",
+      "job_queue_size"
+    ],
     "names": {
       "AMQPChannelError": {
         "from": "pika.exceptions",
@@ -788,6 +1184,26 @@
       },
       "Any": {
         "from": "typing",
+        "kind": "import"
+      },
+      "ENQUEUED_AT": {
+        "kind": "constant",
+        "value": "'hirefire_enqueued_at'"
+      },
+      "EnqueueTime": {
+        "bases": [
+          "Middleware"
+        ],
+        "kind": "class",
+        "members": {
+          "before_enqueue": {
+            "kind": "method",
+            "signature": "(self, broker: Any, message: Any, delay: Any) -> None"
+          }
+        }
+      },
+      "Middleware": {
+        "from": "dramatiq.middleware.middleware",
         "kind": "import"
       },
       "PIKA_AVAILABLE": {
@@ -805,6 +1221,10 @@
       "async_job_queue_size": {
         "kind": "async function",
         "signature": "(*queues: str, broker_url: str | None = None, broker: object | None = None, namespace: str | None = None) -> int"
+      },
+      "attach": {
+        "kind": "function",
+        "signature": "() -> None"
       },
       "before_sample_job_queues": {
         "kind": "function",
@@ -830,6 +1250,10 @@
         "from": "hirefire_resource.plan.hooks",
         "kind": "import"
       },
+      "plan_source": {
+        "kind": "function",
+        "signature": "(broker_url: str | None = None, broker: object | None = None, namespace: str | None = None) -> str"
+      },
       "presence": {
         "from": "hirefire_resource.identity",
         "kind": "import"
@@ -838,9 +1262,21 @@
         "kind": "function",
         "signature": "() -> bool"
       },
+      "redact": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      },
+      "redis_tls_options": {
+        "from": "hirefire_resource.utility",
+        "kind": "import"
+      },
       "reinit_after_fork": {
         "kind": "function",
         "signature": "() -> None"
+      },
+      "release": {
+        "from": "hirefire_resource.plan.hooks",
+        "kind": "import"
       },
       "supports_plan_strategy": {
         "from": "hirefire_resource.plan.hooks",
@@ -849,10 +1285,22 @@
     }
   },
   "hirefire_resource.macro.rq": {
+    "all": [
+      "async_job_queue_latency",
+      "async_job_queue_size",
+      "async_job_queue_working",
+      "job_queue_latency",
+      "job_queue_size",
+      "job_queue_working"
+    ],
     "names": {
       "Any": {
         "from": "typing",
         "kind": "import"
+      },
+      "JQS": {
+        "kind": "constant",
+        "value": "'jqs'"
       },
       "after_sample_job_queues": {
         "from": "hirefire_resource.plan.hooks",
@@ -869,6 +1317,10 @@
       "async_job_queue_working": {
         "kind": "async function",
         "signature": "(*queues: str, redis_url: str | None = None) -> int"
+      },
+      "attach": {
+        "from": "hirefire_resource.plan.hooks",
+        "kind": "import"
       },
       "before_sample_job_queues": {
         "from": "hirefire_resource.plan.hooks",
@@ -902,11 +1354,27 @@
         "kind": "function",
         "signature": "(strategy: object, options: object) -> dict[str, typing.Any]"
       },
+      "plan_source": {
+        "kind": "function",
+        "signature": "(redis_url: str | None = None) -> str"
+      },
       "queues_required": {
         "from": "hirefire_resource.plan.hooks",
         "kind": "import"
       },
+      "redact": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      },
+      "redis_tls_options": {
+        "from": "hirefire_resource.utility",
+        "kind": "import"
+      },
       "reinit_after_fork": {
+        "from": "hirefire_resource.plan.hooks",
+        "kind": "import"
+      },
+      "release": {
         "from": "hirefire_resource.plan.hooks",
         "kind": "import"
       },
@@ -934,9 +1402,13 @@
         "kind": "function",
         "signature": "(request_start: str) -> int | None"
       },
-      "present_header": {
-        "kind": "function",
-        "signature": "(value: object | None) -> str | None"
+      "format_error": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      },
+      "presence": {
+        "from": "hirefire_resource.identity",
+        "kind": "import"
       },
       "process_request_queue_time": {
         "kind": "function",
@@ -944,10 +1416,6 @@
       },
       "round_half_up": {
         "from": "hirefire_resource.utility",
-        "kind": "import"
-      },
-      "safe_log": {
-        "from": "hirefire_resource.log",
         "kind": "import"
       }
     }
@@ -965,6 +1433,16 @@
       "Callable": {
         "from": "collections.abc",
         "kind": "import"
+      },
+      "HireFireMiddleware": {
+        "bases": [],
+        "kind": "class",
+        "members": {
+          "__init__": {
+            "kind": "method",
+            "signature": "(self, app: Any) -> None"
+          }
+        }
       },
       "Mapping": {
         "from": "collections.abc",
@@ -986,7 +1464,11 @@
         "from": "collections.abc",
         "kind": "import"
       },
-      "present_header": {
+      "presence": {
+        "from": "hirefire_resource.identity",
+        "kind": "import"
+      },
+      "process_request_queue_time": {
         "from": "hirefire_resource.middleware",
         "kind": "import"
       },
@@ -997,13 +1479,18 @@
     }
   },
   "hirefire_resource.middleware.asgi.django": {
+    "all": [
+      "HireFireMiddleware"
+    ],
     "names": {
       "Any": {
         "from": "typing",
         "kind": "import"
       },
       "HireFireMiddleware": {
-        "bases": [],
+        "bases": [
+          "HireFireMiddleware"
+        ],
         "kind": "class",
         "members": {
           "__init__": {
@@ -1011,100 +1498,26 @@
             "signature": "(self, inner: Any) -> None"
           }
         }
-      },
-      "Receive": {
-        "from": "collections.abc",
-        "kind": "import"
-      },
-      "Scope": {
-        "from": "collections.abc",
-        "kind": "import"
-      },
-      "Send": {
-        "from": "collections.abc",
-        "kind": "import"
-      },
-      "process_request_queue_time": {
-        "from": "hirefire_resource.middleware",
-        "kind": "import"
-      },
-      "request_start_from_scope": {
-        "from": "hirefire_resource.middleware.asgi",
-        "kind": "import"
       }
     }
   },
   "hirefire_resource.middleware.asgi.quart": {
+    "all": [
+      "HireFireMiddleware"
+    ],
     "names": {
-      "Any": {
-        "from": "typing",
-        "kind": "import"
-      },
       "HireFireMiddleware": {
-        "bases": [],
-        "kind": "class",
-        "members": {
-          "__init__": {
-            "kind": "method",
-            "signature": "(self, app: Any) -> None"
-          }
-        }
-      },
-      "Receive": {
-        "from": "collections.abc",
-        "kind": "import"
-      },
-      "Scope": {
-        "from": "collections.abc",
-        "kind": "import"
-      },
-      "Send": {
-        "from": "collections.abc",
-        "kind": "import"
-      },
-      "process_request_queue_time": {
-        "from": "hirefire_resource.middleware",
-        "kind": "import"
-      },
-      "request_start_from_scope": {
         "from": "hirefire_resource.middleware.asgi",
         "kind": "import"
       }
     }
   },
   "hirefire_resource.middleware.asgi.starlette": {
+    "all": [
+      "HireFireMiddleware"
+    ],
     "names": {
-      "Any": {
-        "from": "typing",
-        "kind": "import"
-      },
       "HireFireMiddleware": {
-        "bases": [],
-        "kind": "class",
-        "members": {
-          "__init__": {
-            "kind": "method",
-            "signature": "(self, app: Any) -> None"
-          }
-        }
-      },
-      "Receive": {
-        "from": "collections.abc",
-        "kind": "import"
-      },
-      "Scope": {
-        "from": "collections.abc",
-        "kind": "import"
-      },
-      "Send": {
-        "from": "collections.abc",
-        "kind": "import"
-      },
-      "process_request_queue_time": {
-        "from": "hirefire_resource.middleware",
-        "kind": "import"
-      },
-      "request_start_from_scope": {
         "from": "hirefire_resource.middleware.asgi",
         "kind": "import"
       }
@@ -1120,8 +1533,8 @@
         "from": "collections.abc",
         "kind": "import"
       },
-      "present_header": {
-        "from": "hirefire_resource.middleware",
+      "presence": {
+        "from": "hirefire_resource.identity",
         "kind": "import"
       },
       "request_start_from_environ": {
@@ -1131,6 +1544,9 @@
     }
   },
   "hirefire_resource.middleware.wsgi.django": {
+    "all": [
+      "HireFireMiddleware"
+    ],
     "names": {
       "Any": {
         "from": "typing",
@@ -1157,6 +1573,9 @@
     }
   },
   "hirefire_resource.middleware.wsgi.flask": {
+    "all": [
+      "HireFireMiddleware"
+    ],
     "names": {
       "Any": {
         "from": "typing",
@@ -1190,9 +1609,51 @@
       }
     }
   },
+  "hirefire_resource.once": {
+    "names": {
+      "Callable": {
+        "from": "collections.abc",
+        "kind": "import"
+      },
+      "Hashable": {
+        "from": "collections.abc",
+        "kind": "import"
+      },
+      "Once": {
+        "bases": [],
+        "kind": "class",
+        "members": {
+          "LIMIT": {
+            "kind": "attribute",
+            "value": "256"
+          },
+          "__init__": {
+            "kind": "method",
+            "signature": "(self, configuration: 'Configuration') -> None"
+          },
+          "log": {
+            "kind": "method",
+            "signature": "(self, level: str, kind: str, message: collections.abc.Callable[[], str], key: collections.abc.Hashable = None) -> None"
+          },
+          "unlock_after_fork": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          }
+        }
+      },
+      "TYPE_CHECKING": {
+        "kind": "constant",
+        "value": "False"
+      },
+      "safe_log": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      }
+    }
+  },
   "hirefire_resource.plan": {
     "names": {
-      "ADAPTER_MODULES": {
+      "ADAPTERS": {
         "kind": "constant",
         "value": "{'celery': 'hirefire_resource.macro.celery', 'rq': 'hirefire_resource.macro.rq', 'dramatiq': 'hirefire_resource.macro.dr"
       },
@@ -1208,10 +1669,6 @@
         "from": "collections.abc",
         "kind": "import"
       },
-      "LIBRARY_CHECKS": {
-        "kind": "constant",
-        "value": "{'celery': 'celery', 'rq': 'rq', 'dramatiq': 'dramatiq'}"
-      },
       "MAX_QUEUES": {
         "kind": "constant",
         "value": "64"
@@ -1220,88 +1677,118 @@
         "kind": "constant",
         "value": "128"
       },
-      "STRATEGIES": {
-        "kind": "constant",
-        "value": "{'jql': 'job_queue_latency', 'jqs': 'job_queue_size'}"
-      },
-      "SampleNotReadyError": {
-        "from": "hirefire_resource.errors",
-        "kind": "import"
-      },
-      "any_allowlisted_job_queue_library_loaded": {
+      "any_library_loaded": {
         "kind": "function",
         "signature": "() -> bool"
       },
       "around_job_queue_sample": {
         "kind": "function",
-        "signature": "() -> collections.abc.Iterator[None]"
+        "signature": "(logger: object) -> collections.abc.Iterator[None]"
       },
-      "coerce_sample": {
-        "from": "hirefire_resource.sample",
-        "kind": "import"
+      "attach_macros": {
+        "kind": "function",
+        "signature": "(logger: object) -> None"
       },
       "contextmanager": {
         "from": "contextlib",
         "kind": "import"
       },
-      "executable": {
-        "kind": "function",
-        "signature": "(adapter: object) -> bool"
-      },
-      "execute": {
-        "kind": "function",
-        "signature": "(entry: dict[str, typing.Any], live: collections.abc.Callable[[], bool] | None = None) -> None"
-      },
       "format_error": {
         "from": "hirefire_resource.log",
         "kind": "import"
       },
-      "format_sample_value": {
-        "from": "hirefire_resource.sample",
-        "kind": "import"
-      },
-      "known_adapter": {
+      "load_macro": {
         "kind": "function",
-        "signature": "(adapter: object) -> bool"
-      },
-      "known_strategy": {
-        "kind": "function",
-        "signature": "(strategy: object) -> bool"
-      },
-      "library_loaded": {
-        "kind": "function",
-        "signature": "(adapter: object) -> bool"
-      },
-      "named_plan_queues": {
-        "kind": "function",
-        "signature": "(queues: object) -> bool"
-      },
-      "normalize_queues": {
-        "kind": "function",
-        "signature": "(queues: object, name: str) -> list[str] | None"
-      },
-      "queues_required": {
-        "kind": "function",
-        "signature": "(adapter: object) -> bool"
+        "signature": "(adapter: str) -> Any"
       },
       "reinit_macros_after_fork": {
         "kind": "function",
-        "signature": "() -> None"
+        "signature": "(logger: object) -> None"
+      },
+      "release_macros": {
+        "kind": "function",
+        "signature": "(logger: object) -> None"
       },
       "safe_log": {
         "from": "hirefire_resource.log",
         "kind": "import"
+      }
+    }
+  },
+  "hirefire_resource.plan.entry": {
+    "names": {
+      "Any": {
+        "from": "typing",
+        "kind": "import"
       },
-      "sampleable_entry": {
-        "kind": "function",
-        "signature": "(entry: dict[str, typing.Any]) -> bool"
+      "Entry": {
+        "bases": [],
+        "kind": "class",
+        "members": {
+          "METHODS": {
+            "kind": "attribute",
+            "value": "{'jql': 'job_queue_latency', 'jqs': 'job_queue_size'}"
+          },
+          "PROBLEMS": {
+            "kind": "attribute",
+            "value": "{'unknown_strategy': 'Unknown plan strategy {strategy!r} for {name!r}. Entry skipped.', 'unknown_adapter': 'Unknown plan"
+          },
+          "__init__": {
+            "kind": "method",
+            "signature": "(self, raw: dict[str, typing.Any]) -> None"
+          },
+          "call": {
+            "kind": "method",
+            "signature": "(self) -> Any"
+          },
+          "key": {
+            "kind": "method",
+            "signature": "(self) -> tuple[str, ...]"
+          },
+          "local": {
+            "kind": "method",
+            "signature": "(self) -> bool"
+          },
+          "problem_message": {
+            "kind": "method",
+            "signature": "(self) -> str"
+          },
+          "queues": {
+            "kind": "method",
+            "signature": "(self) -> list[str]"
+          },
+          "sampleable": {
+            "kind": "method",
+            "signature": "(self) -> bool"
+          },
+          "samples_working": {
+            "kind": "method",
+            "signature": "(self) -> bool"
+          },
+          "source": {
+            "kind": "method",
+            "signature": "(self) -> str | None"
+          },
+          "truncated": {
+            "kind": "method",
+            "signature": "(self) -> bool"
+          },
+          "working": {
+            "kind": "method",
+            "signature": "(self) -> Any"
+          }
+        }
       },
-      "supports_strategy": {
-        "kind": "function",
-        "signature": "(adapter: object, strategy: object) -> bool"
+      "JQL": {
+        "kind": "constant",
+        "value": "'jql'"
       },
-      "valid_sample": {
-        "from": "hirefire_resource.sample",
+      "JQS": {
+        "kind": "constant",
+        "value": "'jqs'"
+      },
+      "format_error": {
+        "from": "hirefire_resource.log",
         "kind": "import"
       }
     }
@@ -1316,6 +1803,10 @@
         "kind": "function",
         "signature": "(token: object = None) -> None"
       },
+      "attach": {
+        "kind": "function",
+        "signature": "() -> None"
+      },
       "before_sample_job_queues": {
         "kind": "function",
         "signature": "() -> object | None"
@@ -1328,6 +1819,10 @@
         "kind": "function",
         "signature": "(strategy: object, options: object, schema: dict[str, dict[str, str]]) -> dict[str, typing.Any]"
       },
+      "job_queue": {
+        "from": "hirefire_resource.strategy",
+        "kind": "import"
+      },
       "plan_connection_options": {
         "kind": "function",
         "signature": "() -> dict[str, typing.Any]"
@@ -1336,11 +1831,19 @@
         "kind": "function",
         "signature": "(strategy: object, options: object) -> dict[str, typing.Any]"
       },
+      "plan_source": {
+        "kind": "function",
+        "signature": "(**options: Any) -> str | None"
+      },
       "queues_required": {
         "kind": "function",
         "signature": "() -> bool"
       },
       "reinit_after_fork": {
+        "kind": "function",
+        "signature": "() -> None"
+      },
+      "release": {
         "kind": "function",
         "signature": "() -> None"
       },
@@ -1352,6 +1855,10 @@
   },
   "hirefire_resource.plan.size_only": {
     "names": {
+      "JQS": {
+        "kind": "constant",
+        "value": "'jqs'"
+      },
       "supports_plan_strategy": {
         "kind": "function",
         "signature": "(strategy: object) -> bool"
@@ -1418,21 +1925,91 @@
   },
   "hirefire_resource.sample": {
     "names": {
-      "TypeGuard": {
-        "from": "typing",
-        "kind": "import"
-      },
       "coerce_sample": {
         "kind": "function",
-        "signature": "(value: int | float) -> int | float"
+        "signature": "(value: object) -> int | float | None"
       },
       "format_sample_value": {
         "kind": "function",
         "signature": "(value: object) -> str"
+      }
+    }
+  },
+  "hirefire_resource.sampler": {
+    "names": {
+      "Any": {
+        "from": "typing",
+        "kind": "import"
       },
-      "valid_sample": {
-        "kind": "function",
-        "signature": "(value: object) -> TypeGuard[int | float]"
+      "Callable": {
+        "from": "collections.abc",
+        "kind": "import"
+      },
+      "Entry": {
+        "from": "hirefire_resource.plan.entry",
+        "kind": "import"
+      },
+      "Once": {
+        "from": "hirefire_resource.once",
+        "kind": "import"
+      },
+      "Probe": {
+        "from": "hirefire_resource.probe",
+        "kind": "import"
+      },
+      "SampleNotReadyError": {
+        "from": "hirefire_resource.errors",
+        "kind": "import"
+      },
+      "Sampler": {
+        "bases": [],
+        "kind": "class",
+        "members": {
+          "__init__": {
+            "kind": "method",
+            "signature": "(self, configuration: 'Configuration') -> None"
+          },
+          "can_sample": {
+            "kind": "method",
+            "signature": "(self, job_queues: list[dict[str, typing.Any]]) -> bool"
+          },
+          "round": {
+            "kind": "method",
+            "signature": "(self, job_queues: list[dict[str, typing.Any]], live: collections.abc.Callable[[], bool]) -> dict[str, typing.Any]"
+          }
+        }
+      },
+      "TYPE_CHECKING": {
+        "kind": "constant",
+        "value": "False"
+      },
+      "WRK": {
+        "kind": "constant",
+        "value": "'wrk'"
+      },
+      "coerce_sample": {
+        "from": "hirefire_resource.sample",
+        "kind": "import"
+      },
+      "format_error": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      },
+      "format_sample_value": {
+        "from": "hirefire_resource.sample",
+        "kind": "import"
+      },
+      "partial": {
+        "from": "functools",
+        "kind": "import"
+      },
+      "safe_log": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      },
+      "verbose": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
       }
     }
   },
@@ -1441,13 +2018,17 @@
   },
   "hirefire_resource.source.cpu": {
     "names": {
+      "Buffer": {
+        "from": "hirefire_resource.buffer",
+        "kind": "import"
+      },
       "CPU": {
         "bases": [],
         "kind": "class",
         "members": {
           "__init__": {
             "kind": "method",
-            "signature": "(self, name: str) -> None"
+            "signature": "(self, name: str, buffer: hirefire_resource.buffer.Buffer) -> None"
           },
           "sample": {
             "kind": "method",
@@ -1569,13 +2150,17 @@
   },
   "hirefire_resource.source.http": {
     "names": {
+      "Buffer": {
+        "from": "hirefire_resource.buffer",
+        "kind": "import"
+      },
       "HTTP": {
         "bases": [],
         "kind": "class",
         "members": {
           "__init__": {
             "kind": "method",
-            "signature": "(self, name: str) -> None"
+            "signature": "(self, name: str, buffer: hirefire_resource.buffer.Buffer) -> None"
           },
           "sample": {
             "kind": "method",
@@ -1617,10 +2202,6 @@
   },
   "hirefire_resource.source.job_queues": {
     "names": {
-      "Callable": {
-        "from": "collections.abc",
-        "kind": "import"
-      },
       "Iterator": {
         "from": "collections.abc",
         "kind": "import"
@@ -1635,7 +2216,7 @@
         "members": {
           "__init__": {
             "kind": "method",
-            "signature": "(self, configuration: 'Configuration | None' = None) -> None"
+            "signature": "(self) -> None"
           },
           "any": {
             "kind": "method",
@@ -1648,48 +2229,40 @@
           "find_by_name": {
             "kind": "method",
             "signature": "(self, name: str) -> hirefire_resource.source.job_queue.JobQueue | None"
-          },
-          "sample_job_queue": {
-            "kind": "method",
-            "signature": "(self, job_queue: hirefire_resource.source.job_queue.JobQueue | None, strategy: str, live: collections.abc.Callable[[], bool] | None = None, name: str | None = None) -> None"
           }
         }
-      },
-      "SampleNotReadyError": {
-        "from": "hirefire_resource.errors",
-        "kind": "import"
-      },
-      "TYPE_CHECKING": {
-        "kind": "constant",
-        "value": "False"
-      },
-      "coerce_sample": {
-        "from": "hirefire_resource.sample",
-        "kind": "import"
-      },
-      "format_error": {
-        "from": "hirefire_resource.log",
-        "kind": "import"
-      },
-      "format_sample_value": {
-        "from": "hirefire_resource.sample",
-        "kind": "import"
-      },
-      "safe_log": {
-        "from": "hirefire_resource.log",
-        "kind": "import"
-      },
-      "valid_sample": {
-        "from": "hirefire_resource.sample",
-        "kind": "import"
       }
     }
   },
   "hirefire_resource.strategy": {
     "names": {
+      "CPU": {
+        "kind": "constant",
+        "value": "'cpu'"
+      },
+      "JOB_QUEUE": {
+        "kind": "constant",
+        "value": "('jql', 'jqs')"
+      },
+      "JQL": {
+        "kind": "constant",
+        "value": "'jql'"
+      },
+      "JQS": {
+        "kind": "constant",
+        "value": "'jqs'"
+      },
       "RQT": {
         "kind": "constant",
         "value": "'rqt'"
+      },
+      "WRK": {
+        "kind": "constant",
+        "value": "'wrk'"
+      },
+      "job_queue": {
+        "kind": "function",
+        "signature": "(strategy: object) -> bool"
       },
       "rqt": {
         "kind": "function",
@@ -1707,6 +2280,10 @@
         "kind": "function",
         "signature": "(*queues: object, allow_empty: bool) -> set[str]"
       },
+      "redis_tls_options": {
+        "kind": "function",
+        "signature": "(url: str) -> dict[str, str]"
+      },
       "round_half_up": {
         "kind": "function",
         "signature": "(value: float, ndigits: int = 0) -> float"
@@ -1718,6 +2295,10 @@
       "PackageNotFoundError": {
         "from": "importlib.metadata",
         "kind": "import"
+      },
+      "UNKNOWN": {
+        "kind": "constant",
+        "value": "'unknown'"
       },
       "VERSION": {
         "kind": "constant",
