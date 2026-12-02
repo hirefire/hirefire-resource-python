@@ -38,7 +38,7 @@ The package ships inline PEP 484 type hints and a `py.typed` marker (PEP 561).
 
 **Documentation:**
 
-Changelog lives in [CHANGELOG.md](CHANGELOG.md). Setup instructions for supported web frameworks and worker libraries are provided in the HireFire UI during installation.
+Changelog lives in [CHANGELOG.md](https://github.com/hirefire/hirefire-resource-python/blob/master/CHANGELOG.md). Setup instructions for supported web frameworks and worker libraries are provided in the HireFire UI during installation.
 
 ## Upgrading from 1.x
 
@@ -49,7 +49,7 @@ Version 2.0 pushes metrics to HireFire, where 1.x answered a poll. The app sends
 - **Lines that can go:** `config.dyno("web")` without a sampler, which does nothing now.
 - **Metrics that read differently:** RQ `job_queue_size` includes running jobs, and `skip_working=True` leaves them out.
 
-Every change is listed in [CHANGELOG.md](CHANGELOG.md).
+Every change is listed in [CHANGELOG.md](https://github.com/hirefire/hirefire-resource-python/blob/master/CHANGELOG.md).
 
 ## Development
 
