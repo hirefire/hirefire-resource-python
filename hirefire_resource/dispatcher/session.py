@@ -59,6 +59,7 @@ class Session:
         self._dispatch_failures = FailureLog("Dispatch", configuration)
         self._lease_failures = FailureLog("Lease request", configuration)
         self._payload_drops = FailureLog("Metrics payload", configuration)
+        self._cpu_failures = FailureLog("CPU sample", configuration)
         self._sampler = Sampler(configuration)
         self._once = Once(configuration)
 
@@ -256,8 +257,17 @@ class Session:
         return self._configuration.job_queues.any() or plan.any_library_loaded()
 
     def _sample_cpu(self) -> None:
+        failure = None
         for source in self._configuration.active_cpu_sources():
-            self._guard(source.sample)
+            try:
+                source.sample()
+            except Exception as error:
+                failure = failure or error
+
+        if failure is None:
+            self._cpu_failures.recovered()
+        else:
+            self._cpu_failures.failed(failure)
 
     def _dispatch_if_due(self) -> None:
         due = self._next_dispatch_at

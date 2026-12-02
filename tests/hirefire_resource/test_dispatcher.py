@@ -1160,6 +1160,89 @@ def test_always_on_cpu_uses_identity_name_through_the_tick(monkeypatch, session)
     assert bodies[-1][0].get("metrics", {}).get("cpu") is not None
 
 
+def report_each_second(session, seconds):
+    with freeze_time(at(seconds[0])) as clock:
+        for second in seconds:
+            clock.move_to(at(second))
+            session.report()
+
+
+def cpu_lines(caplog):
+    return [line for line in messages(caplog) if "no cgroup" in line or "CPU" in line]
+
+
+@mocketize
+def test_a_cpu_reading_that_raises_is_logged_once_and_then_once_a_minute_with_its_count(
+    monkeypatch, caplog, session
+):
+    stub_lease()
+    capture_ingest_bodies()
+    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web")
+
+    def reading():
+        raise OSError("no cgroup")
+
+    monkeypatch.setattr(Usage, "reading", reading)
+
+    report_each_second(session, range(1000, 1130))
+
+    assert cpu_lines(caplog) == [
+        "[HireFire] CPU sample error: OSError: no cgroup",
+        "[HireFire] CPU sample error: OSError: no cgroup (61 failed attempts in a row)",
+        "[HireFire] CPU sample error: OSError: no cgroup (121 failed attempts in a row)",
+    ]
+
+
+@mocketize
+def test_a_cpu_reading_that_works_again_after_several_failures_is_logged_once(
+    monkeypatch, caplog, session
+):
+    stub_lease()
+    capture_ingest_bodies()
+    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web")
+    readings = [
+        OSError("no cgroup"),
+        OSError("no cgroup"),
+        (1.0, "proc"),
+        (2.0, "proc"),
+    ]
+
+    def reading():
+        value = readings.pop(0)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    monkeypatch.setattr(Usage, "reading", reading)
+
+    report_each_second(session, range(1000, 1004))
+
+    assert cpu_lines(caplog) == [
+        "[HireFire] CPU sample error: OSError: no cgroup",
+        "[HireFire] CPU sample recovered after 2 failed attempts.",
+    ]
+
+
+@mocketize
+def test_a_single_failed_cpu_reading_logs_no_recovery(monkeypatch, caplog, session):
+    stub_lease()
+    capture_ingest_bodies()
+    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web")
+    readings = [OSError("no cgroup"), (1.0, "proc"), OSError("no cgroup")]
+
+    def reading():
+        value = readings.pop(0)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    monkeypatch.setattr(Usage, "reading", reading)
+
+    report_each_second(session, range(1000, 1003))
+
+    assert cpu_lines(caplog) == ["[HireFire] CPU sample error: OSError: no cgroup"] * 2
+
+
 @mocketize
 def test_forked_child_restarts_the_dispatcher():
     stub_lease()
