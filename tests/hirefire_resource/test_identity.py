@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from hirefire_resource import identity
@@ -248,3 +250,30 @@ def test_one_off_reads_the_dyno_and_not_the_explicit_service_name(monkeypatch):
     monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web")
     monkeypatch.setenv("DYNO", "release.7310")
     assert identity.one_off()
+
+
+@pytest.mark.parametrize(
+    "variable", ["HIREFIRE_SERVICE_NAME", "DYNO", "RENDER_SERVICE_NAME"]
+)
+def test_a_name_with_a_byte_that_is_not_valid_text_resolves_with_a_replacement_character(
+    variable, monkeypatch
+):
+    monkeypatch.setitem(os.environb, variable.encode(), b" work\xffer ")
+
+    assert identity.resolve() == "work\ufffder"
+
+
+def test_a_service_type_with_a_byte_that_is_not_valid_text_is_no_web_service(
+    monkeypatch,
+):
+    monkeypatch.setitem(os.environb, b"RENDER_SERVICE_TYPE", b"web\xff")
+
+    assert not identity.render_web_service()
+    assert identity.env("RENDER_SERVICE_TYPE") == "web\ufffd"
+
+
+def test_a_variable_that_is_unset_or_blank_is_absent(monkeypatch):
+    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "   ")
+
+    assert identity.env("HIREFIRE_SERVICE_NAME") is None
+    assert identity.env("RENDER_SERVICE_NAME") is None

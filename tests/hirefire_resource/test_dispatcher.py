@@ -1244,6 +1244,20 @@ def test_a_single_failed_cpu_reading_logs_no_recovery(monkeypatch, caplog, sessi
 
 
 @mocketize
+def test_a_process_name_with_a_byte_that_is_not_valid_text_is_dispatched_with_a_replacement_character(
+    monkeypatch, caplog, session
+):
+    stub_lease()
+    bodies = capture_ingest_bodies()
+    monkeypatch.setitem(os.environb, b"HIREFIRE_SERVICE_NAME", b"we\xffb")
+
+    report_each_second(session, range(1000, 1002))
+
+    assert [entry["name"] for entry in bodies[-1]] == ["we\ufffdb"]
+    assert messages(caplog) == []
+
+
+@mocketize
 def test_forked_child_restarts_the_dispatcher():
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)

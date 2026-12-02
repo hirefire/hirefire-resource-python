@@ -10,11 +10,11 @@ def resolve() -> str | None:
 
 
 def explicit() -> str | None:
-    return presence(os.environ.get("HIREFIRE_SERVICE_NAME"))
+    return env("HIREFIRE_SERVICE_NAME")
 
 
 def heroku_dyno() -> str | None:
-    dyno = presence(os.environ.get("DYNO"))
+    dyno = env("DYNO")
     if dyno is None:
         return None
 
@@ -26,7 +26,7 @@ def heroku_dyno() -> str | None:
 
 
 def render_service() -> str | None:
-    return presence(os.environ.get("RENDER_SERVICE_NAME"))
+    return env("RENDER_SERVICE_NAME")
 
 
 def heroku_conflict() -> bool:
@@ -52,8 +52,15 @@ def heroku_web_process() -> bool:
 
 
 def render_web_service() -> bool:
-    service_type = presence(os.environ.get("RENDER_SERVICE_TYPE"))
+    service_type = env("RENDER_SERVICE_TYPE")
     return service_type is not None and service_type.lower() == "web"
+
+
+def env(name: str) -> str | None:
+    value = os.environ.get(name)
+    if value is None:
+        return None
+    return presence(value.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
 
 
 def presence(value: object | None) -> str | None:
