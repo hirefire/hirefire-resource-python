@@ -18,7 +18,6 @@ Run every script from the repository root, after `tools/bin/setup`. They are not
 | `bin/mutate`              | Changes `hirefire_resource/` one small step at a time and runs the tests that cover the line                                                  |
 | `bin/mutation-report`     | Reports the score per file and fails on a surviving change without a verdict                                                                  |
 | `bin/fault-run`           | Runs the client against a local server that misbehaves in 21 ways                                                                             |
-| `bin/fault-compare`       | Prints each fault beside the Ruby results that the canon keeps                                                                                |
 | `bin/soak`                | Runs the client for a long time with faults and forks, against a server in its own process                                                    |
 | `bin/soak-variants`       | Runs the soak with and without the client, the forks, and the faults, and prints the memory growth of each                                    |
 | `bin/host-run`            | Boots the client under Gunicorn, Uvicorn, uWSGI, and Celery in a Linux container                                                              |
