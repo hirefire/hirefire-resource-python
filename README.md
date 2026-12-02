@@ -58,6 +58,8 @@ Requires [Docker](https://www.docker.com/) and [mise](https://mise.jdx.dev/). Re
 - Run `bin/setup` to prepare the environment.
 - Run `bin/services up` / `bin/services down` to start / stop Redis and RabbitMQ.
 - See `poetry run paver -h` for common tasks (`paver check`, `paver format`, `paver test`), or `poetry run tox` for the full version matrix.
+- Run `tools/bin/coverage` to run every tox env with line and branch coverage. It prints the merged totals and fails below the floor in `tools/lib/coverage_report.py`.
+- See [`tools/README.md`](tools/README.md) for the checks beyond the test suite: mutation testing, the fault runs, the soak, and the golden copies of the public API and the wire requests.
 
 ## Release
 
