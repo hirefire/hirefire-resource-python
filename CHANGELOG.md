@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Job metrics are pushed to HireFire instead of being read from a poll of the app.
 - A worker library that is set up in the HireFire UI is sampled without a `config.dyno` block in the app.
 - CPU activity is sampled automatically on supported platforms when the process is identified.
-- `HireFire.boot()` starts metric collection when a token is set. `HireFire.reset()` stops the dispatcher and clears configuration.
+- `HireFire.boot()` starts metric collection when a token is set, except in a Heroku one-off dyno (`heroku run`, the release phase). `HireFire.reset()` stops the dispatcher and clears configuration.
 - `config.token` can set the HireFire token in code. 1.x read only `HIREFIRE_TOKEN`.
 - `HIREFIRE_SERVICE_NAME` sets the process name. It is meant for platforms that do not detect the name automatically, and it overrides a detected name, also the `DYNO` of Heroku.
 - `HIREFIRE_CELERY_BROKER_URL`, `HIREFIRE_RQ_URL`, and `HIREFIRE_DRAMATIQ_URL` (optional `HIREFIRE_DRAMATIQ_NAMESPACE`) set the broker URL for job queue samples.
