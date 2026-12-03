@@ -13,6 +13,7 @@ from hirefire_resource import HireFire
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.middleware.wsgi.flask import HireFireMiddleware
 from hirefire_resource.version import VERSION
+from tests.fake_server import FakeServer
 from tests.tls_redis import self_signed_context
 
 EPOCH = 1_767_225_600
@@ -392,6 +393,28 @@ def test_a_server_whose_certificate_cannot_be_verified_receives_no_request(
     assert wire.server.accepted >= 1
     assert wire.server.requests == []
     assert HireFire.configuration.dispatcher.running()
+
+
+def test_proxy_variables_of_the_environment_are_not_followed(
+    wire, monkeypatch, allow_network
+):
+    proxy = FakeServer()
+    allow_network(proxy.address)
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        monkeypatch.setenv(name, proxy.url)
+        monkeypatch.setenv(name.lower(), proxy.url)
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    monkeypatch.setenv("DYNO", "web.1")
+
+    try:
+        HireFire.boot()
+        wire.wait_for_request(INGEST)
+        HireFire.configuration.stop_dispatcher()
+    finally:
+        proxy.stop()
+
+    assert proxy.accepted == 0
 
 
 def test_a_failed_lease_request_is_logged_and_leaves_the_dispatcher_running(
