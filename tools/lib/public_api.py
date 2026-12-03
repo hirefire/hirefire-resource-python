@@ -75,17 +75,36 @@ def render(api):
 
 
 def main():
-    root = Path(sys.argv[1]) if len(sys.argv) > 1 else common.ROOT
+    arguments = [argument for argument in sys.argv[1:] if argument != "--check"]
+    check = len(arguments) < len(sys.argv) - 1
+    unknown = [argument for argument in arguments if argument.startswith("-")]
+    if unknown:
+        sys.exit(f"unknown option {unknown[0]}")
+    root = Path(arguments[0]) if arguments else common.ROOT
     target = (
-        Path(sys.argv[2]) if len(sys.argv) > 2 else common.ROOT / "tools" / "baseline"
+        Path(arguments[1]) if len(arguments) > 1 else common.ROOT / "tools" / "baseline"
     )
     api = snapshot(root.resolve(), common.ROOT)
-    target.mkdir(parents=True, exist_ok=True)
-    (target / "public_api.json").write_text(
-        json.dumps(api, indent=2, sort_keys=True) + "\n"
-    )
-    (target / "public_api.txt").write_text(render(api))
+    if not api:
+        sys.exit(f"no module of the package below {root}")
+    listing = {
+        "public_api.json": json.dumps(api, indent=2, sort_keys=True) + "\n",
+        "public_api.txt": render(api),
+    }
     names = sum(len(entry.get("names", {})) for entry in api.values())
+    if check:
+        changed = [
+            name
+            for name, text in listing.items()
+            if not (target / name).is_file() or (target / name).read_text() != text
+        ]
+        if changed:
+            sys.exit(f"{target.name}/ differs from the code: {', '.join(changed)}")
+        print(f"same: {len(api)} modules, {names} public names")
+        return
+    target.mkdir(parents=True, exist_ok=True)
+    for name, text in listing.items():
+        (target / name).write_text(text)
     print(f"{len(api)} modules, {names} public names, written to {target.name}/")
 
 
