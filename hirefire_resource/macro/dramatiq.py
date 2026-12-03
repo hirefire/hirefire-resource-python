@@ -28,6 +28,7 @@ _REDIS_SCHEMES = ("redis://", "rediss://")
 _SAMPLE_REDIS_TIMEOUT = 5.0
 _SAMPLE_AMQP_TIMEOUT = 5.0
 _DQ_WALK_LIMIT = 2000
+_MILLISECONDS_LIMIT = 2**63
 ENQUEUED_AT = "hirefire_enqueued_at"
 
 _dq_wave: dict[tuple[object, str, str], tuple[int, int | None]] | None = None
@@ -444,9 +445,10 @@ def _message_options(message: Any) -> dict[str, Any]:
 
 def _milliseconds(value: object) -> int | None:
     try:
-        return int(value)  # type: ignore[call-overload]
+        number = int(value)  # type: ignore[call-overload]
     except (TypeError, ValueError, OverflowError):
         return None
+    return number if abs(number) < _MILLISECONDS_LIMIT else None
 
 
 def _redis_job_queue_size(
