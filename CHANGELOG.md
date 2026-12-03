@@ -60,6 +60,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Request queue time ignores samples older than 60 seconds.
 - A web process exits when it is told to. The 1.x dispatcher ran on a thread that never ended, so a process that had measured a request could not finish a normal exit and had to be killed.
 - A `config.dyno` sampler may return a `Decimal` or a `Fraction`. 1.x answered the poll with an error for either.
+- Celery counts a task that a worker holds under its queue also when the task was sent with a countdown or an ETA through native delayed delivery (quorum queues on RabbitMQ with a topic exchange, Celery 5.5 and later). Such a task carries the delay in front of its routing key and counted under no sampled queue, so a worker could scale down while it ran.
 - Celery queue samples time out after 5 seconds when the broker does not respond. With a `celery_app` that the caller passes, the timeouts of that app apply, unless a worker library that is set up in the HireFire UI reads the same app.
 - A Celery broker that is down no longer reports job queue size or latency as 0.
 - Celery job queue size and latency on RabbitMQ no longer read every channel error as an empty queue. Only a queue that does not exist counts as 0. Another error, such as a refused permission (403) or a locked queue (405), fails the sample, where 1.x reported 0 while jobs waited.

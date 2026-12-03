@@ -1807,6 +1807,38 @@ def test_a_reply_that_is_not_a_list_does_not_hide_the_tasks_of_the_next_worker(
     assert celery_macro._inspect_held_tasks(celery_app, None) == {"celery": 1}
 
 
+def test_a_task_sent_through_native_delayed_delivery_counts_under_its_queue(
+    celery_app, monkeypatch
+):
+    delayed = {
+        "delivery_info": {
+            "exchange": "celery_delayed_delivery",
+            "routing_key": "0." * 26 + "1.1.celery",
+        },
+        "id": "active-1",
+    }
+    plain = {
+        "delivery_info": {"exchange": "", "routing_key": "celery"},
+        "id": "active-2",
+    }
+    dotted = {"delivery_info": {"routing_key": "0.1.mailer"}, "id": "active-3"}
+
+    class Inspect:
+        def active(self):
+            return {"worker@host": [delayed, plain, dotted]}
+
+        def reserved(self):
+            return None
+
+    control = SimpleNamespace(inspect=lambda **options: Inspect())
+    monkeypatch.setattr(celery_app, "control", control)
+
+    assert celery_macro._inspect_held_tasks(celery_app, None) == {
+        "celery": 2,
+        "0.1.mailer": 1,
+    }
+
+
 def test_a_drain_at_the_end_of_the_budget_times_out(clock):
     drained = []
     connection = SimpleNamespace(drain_events=lambda **options: drained.append(options))

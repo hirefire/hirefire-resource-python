@@ -1,6 +1,7 @@
 import asyncio
 import functools
 import json
+import re
 import socket
 import threading
 import time
@@ -45,6 +46,7 @@ _HELD_TASKS_REFRESH_INTERVAL = 5.0
 _HELD_TASKS_MAX_AGE = 30.0
 _HELD_TASKS_IDLE_TIMEOUT = 60.0
 _HELD_TASKS_NOT_READY = "Celery has not counted the tasks its workers hold yet."
+_DELAYED_DELIVERY_PREFIX = re.compile(r"\A(?:[01]\.){28}")
 
 _held_tasks_lock = threading.Lock()
 _held_tasks: dict[object, "_HeldTasks"] = {}
@@ -542,7 +544,9 @@ def _held_task_queue(task: Any) -> str | None:
         queue = task["delivery_info"]["routing_key"]
     except Exception:
         return None
-    return queue if isinstance(queue, str) else None
+    if not isinstance(queue, str):
+        return None
+    return _DELAYED_DELIVERY_PREFIX.sub("", queue, count=1)
 
 
 def _host_apps() -> list[Any]:
