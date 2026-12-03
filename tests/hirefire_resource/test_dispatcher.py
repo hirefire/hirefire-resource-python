@@ -341,10 +341,14 @@ def test_a_failed_thread_spawn_leaves_the_dispatcher_retryable(caplog):
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
     dispatcher = configure_web_only()
 
-    with patch("threading.Thread.start", side_effect=RuntimeError("cannot spawn")):
+    failure = RuntimeError("cannot spawn\nredis://:secret@host")
+    with patch("threading.Thread.start", side_effect=failure):
         assert dispatcher.start() is False
         assert not dispatcher.running()
-    assert "Could not start dispatcher" in caplog.text
+    assert messages(caplog) == [
+        "[HireFire] Could not start dispatcher: "
+        "RuntimeError: cannot spawn\\nredis://***@host"
+    ]
 
     assert dispatcher.start()
     assert dispatcher.running()
@@ -3049,7 +3053,10 @@ def test_a_failure_while_abandoning_inherited_state_is_logged_and_does_not_raise
     ):
         dispatcher.abandon_inherited_state()
 
-    line = "[HireFire] Could not abandon inherited dispatcher state: reinit boom"
+    line = (
+        "[HireFire] Could not abandon inherited dispatcher state: "
+        "RuntimeError: reinit boom"
+    )
     assert line in caplog.text
 
 

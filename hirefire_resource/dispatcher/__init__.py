@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from hirefire_resource import plan, version
 from hirefire_resource.client import Client
 from hirefire_resource.dispatcher.session import Session
-from hirefire_resource.log import safe_log
+from hirefire_resource.log import format_error, safe_log
 
 if TYPE_CHECKING:
     import logging
@@ -47,7 +47,7 @@ class Dispatcher:
             safe_log(
                 self._logger(),
                 "error",
-                f"[HireFire] Could not start dispatcher: {error}",
+                f"[HireFire] Could not start dispatcher: {format_error(error)}",
             )
             return False
 
@@ -108,7 +108,7 @@ class Dispatcher:
             safe_log(
                 self._logger(),
                 "error",
-                f"[HireFire] Could not abandon inherited dispatcher state: {error}",
+                f"[HireFire] Could not abandon inherited dispatcher state: {format_error(error)}",
             )
 
     def _warn_unknown_version_once(self) -> None:

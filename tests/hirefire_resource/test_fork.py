@@ -293,7 +293,7 @@ def test_the_fork_hook_logs_a_failure_and_does_not_raise(caplog):
     ):
         HireFire.after_fork_in_child()
 
-    assert "[HireFire] After-fork restart failed: boom" in caplog.text
+    assert "[HireFire] After-fork restart failed: RuntimeError: boom" in caplog.text
 
 
 def test_after_fork_in_child_logs_start_failure(
@@ -328,7 +328,10 @@ def test_after_fork_in_parent_logs_stop_failure(monkeypatch, caplog):
         config, "stop_dispatcher", side_effect=RuntimeError("stop failed")
     ):
         HireFire.after_fork_in_parent()
-    assert "After-fork parent stop failed" in caplog.text
+    assert (
+        "[HireFire] After-fork parent stop failed: RuntimeError: stop failed"
+        in caplog.text
+    )
     assert "stop failed" in caplog.text
 
 
@@ -619,7 +622,8 @@ def test_a_failure_while_a_parent_waits_for_its_children_is_logged_and_a_later_f
     monkeypatch.setattr(os, "WNOWAIT", 32, raising=False)
     HireFire.after_fork_in_parent()
     wait_until(
-        lambda: "[HireFire] After-fork resume failed: waitid boom" in caplog.text
+        lambda: "[HireFire] After-fork resume failed: RuntimeError: waitid boom"
+        in caplog.text
     )
     wait_until(lambda: not handoff_threads())
 

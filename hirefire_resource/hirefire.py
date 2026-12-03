@@ -8,7 +8,7 @@ from typing import Any
 from hirefire_resource import host, identity, plan
 from hirefire_resource.configuration import Configuration
 from hirefire_resource.dispatcher.session import Session
-from hirefire_resource.log import safe_log
+from hirefire_resource.log import format_error, safe_log
 
 
 class HireFire:
@@ -53,7 +53,7 @@ class HireFire:
             safe_log(
                 cls.configuration.logger,
                 "error",
-                f"[HireFire] After-fork parent stop failed: {error}",
+                f"[HireFire] After-fork parent stop failed: {format_error(error)}",
             )
 
     @classmethod
@@ -71,7 +71,7 @@ class HireFire:
             safe_log(
                 cls.configuration.logger,
                 "error",
-                f"[HireFire] After-fork restart failed: {error}",
+                f"[HireFire] After-fork restart failed: {format_error(error)}",
             )
 
     @classmethod
@@ -127,7 +127,7 @@ class HireFire:
             safe_log(
                 cls.configuration.logger,
                 "error",
-                f"[HireFire] After-fork resume failed: {error}",
+                f"[HireFire] After-fork resume failed: {format_error(error)}",
             )
 
     @classmethod
