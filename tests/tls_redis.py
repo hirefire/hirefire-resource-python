@@ -4,17 +4,22 @@ import subprocess
 import threading
 
 
+def self_signed_context(directory):
+    key, certificate = directory / "server.key", directory / "server.crt"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"]
+        + ["-subj", "/CN=127.0.0.1", "-keyout", str(key), "-out", str(certificate)],
+        check=True,
+        capture_output=True,
+    )
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certificate, key)
+    return context
+
+
 class TlsRedis:
     def __init__(self, directory):
-        key, certificate = directory / "redis.key", directory / "redis.crt"
-        subprocess.run(
-            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"]
-            + ["-subj", "/CN=127.0.0.1", "-keyout", str(key), "-out", str(certificate)],
-            check=True,
-            capture_output=True,
-        )
-        self._context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        self._context.load_cert_chain(certificate, key)
+        self._context = self_signed_context(directory)
         self._listener = socket.create_server(("127.0.0.1", 0))
         self.url = f"rediss://127.0.0.1:{self._listener.getsockname()[1]}/0"
         threading.Thread(target=self._serve, daemon=True).start()

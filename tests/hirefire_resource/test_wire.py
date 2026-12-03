@@ -13,6 +13,7 @@ from hirefire_resource import HireFire
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.middleware.wsgi.flask import HireFireMiddleware
 from hirefire_resource.version import VERSION
+from tests.tls_redis import self_signed_context
 
 EPOCH = 1_767_225_600
 UUID = re.compile(r"\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
@@ -371,6 +372,25 @@ def test_a_refused_connection_is_logged_and_leaves_the_dispatcher_running(
         time.sleep(0.01)
 
     assert [line for line in errors(caplog) if "Dispatch error" in line]
+    assert HireFire.configuration.dispatcher.running()
+
+
+def test_a_server_whose_certificate_cannot_be_verified_receives_no_request(
+    wire, monkeypatch, tmp_path, caplog
+):
+    wire.server.tls = self_signed_context(tmp_path)
+    monkeypatch.setenv("HIREFIRE_DATA_URL", f"https://127.0.0.1:{wire.server.port}")
+    monkeypatch.setenv("DYNO", "web.1")
+
+    HireFire.boot()
+    wire.wait_for("a failed dispatch", lambda: errors(caplog))
+
+    assert errors(caplog)[0].startswith(
+        "[HireFire] Dispatch error: RequestError: Network error "
+        "(SSLCertVerificationError: "
+    )
+    assert wire.server.accepted >= 1
+    assert wire.server.requests == []
     assert HireFire.configuration.dispatcher.running()
 
 

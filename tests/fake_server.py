@@ -43,6 +43,7 @@ class FakeServer:
         self._server.listen(128)
         self.port = self._server.getsockname()[1]
         self.on_accept = None
+        self.tls = None
         self._thread = threading.Thread(target=self._accept_loop, daemon=True)
         self._thread.start()
 
@@ -111,6 +112,13 @@ class FakeServer:
             self._stall(client)
             self._close(client)
             return
+
+        if self.tls is not None:
+            try:
+                client = self.tls.wrap_socket(client, server_side=True)
+            except OSError:
+                self._close(client)
+                return
 
         reader = client.makefile("rb")
         try:
