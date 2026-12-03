@@ -146,7 +146,7 @@ class Client:
             body,
             {
                 "Content-Type": "application/json",
-                "HireFire-Token": token,
+                "Authorization": f"Bearer {token}",
             },
         )
 
@@ -160,7 +160,7 @@ class Client:
             "/metrics/lease",
             "",
             {
-                "HireFire-Token": token,
+                "Authorization": f"Bearer {token}",
                 "HireFire-Process-ID": process_id,
             },
         )

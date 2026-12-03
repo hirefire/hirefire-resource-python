@@ -108,7 +108,7 @@ def test_the_first_request_of_a_web_process_carries_its_request_queue_time(
 
     assert request.verb == "POST"
     assert request.header("Content-Type") == "application/json"
-    assert request.header("HireFire-Token") == "wire-token"
+    assert request.header("Authorization") == "Bearer wire-token"
     assert request.header("HireFire-Agent") is None
     assert request.header("User-Agent") == f"hirefire-resource-python/{VERSION}"
     assert request.body == (
@@ -155,7 +155,7 @@ def test_a_process_with_a_sampler_asks_for_the_lease_and_reports_what_the_plan_n
 
     assert lease.verb == "POST"
     assert lease.body == ""
-    assert lease.header("HireFire-Token") == "wire-token"
+    assert lease.header("Authorization") == "Bearer wire-token"
     assert lease.header("HireFire-Agent") is None
     assert lease.header("User-Agent") == f"hirefire-resource-python/{VERSION}"
     assert UUID.match(lease.header("HireFire-Process-ID"))

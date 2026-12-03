@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Support Django 5 and 6, Starlette 1, and RQ 2.
 - The package now ships PEP 561 type hints (`py.typed`).
 - Requests to HireFire carry `User-Agent: hirefire-resource-python/<version>`. 1.x sent none.
+- Requests to HireFire carry the token in `Authorization: Bearer <token>`. 1.x sent it in `HireFire-Token`.
 
 ### Changed
 

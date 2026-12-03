@@ -157,9 +157,10 @@ def test_submit_samples_sends_payload(client, set_HIREFIRE_TOKEN):
     assert request.method == "POST"
     assert request.body == PAYLOAD
     assert request.headers.get("content-type") == "application/json"
-    assert request.headers.get("hirefire-token") == HIREFIRE_TOKEN
+    assert request.headers.get("authorization") == f"Bearer {HIREFIRE_TOKEN}"
     assert request.headers.get("user-agent") == f"hirefire-resource-python/{VERSION}"
     assert "hirefire-agent" not in request.headers
+    assert "hirefire-token" not in request.headers
 
 
 def test_sends_the_token_of_the_configuration_it_was_given(server):
@@ -169,9 +170,9 @@ def test_sends_the_token_of_the_configuration_it_was_given(server):
     Client(other).submit_samples(PAYLOAD)
     Client(HireFire.configuration).submit_samples(PAYLOAD)
 
-    assert [request.header("HireFire-Token") for request in server.requests] == [
-        "the-token-of-another-configuration",
-        HIREFIRE_TOKEN,
+    assert [request.header("Authorization") for request in server.requests] == [
+        "Bearer the-token-of-another-configuration",
+        f"Bearer {HIREFIRE_TOKEN}",
     ]
 
 
@@ -617,9 +618,10 @@ def test_request_lease_sends_process_id(client, set_HIREFIRE_TOKEN):
     client.request_lease("abc123")
 
     request = Mocket.last_request()
-    assert request.headers.get("hirefire-token") == HIREFIRE_TOKEN
+    assert request.headers.get("authorization") == f"Bearer {HIREFIRE_TOKEN}"
     assert request.headers.get("user-agent") == f"hirefire-resource-python/{VERSION}"
     assert "hirefire-agent" not in request.headers
+    assert "hirefire-token" not in request.headers
     assert request.headers.get("hirefire-process-id") == "abc123"
 
 

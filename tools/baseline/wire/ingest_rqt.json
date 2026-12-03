@@ -27,8 +27,8 @@
           "application/json"
         ],
         [
-          "HireFire-Token",
-          "golden-token"
+          "Authorization",
+          "Bearer golden-token"
         ]
       ],
       "body": "[{\"name\":\"web\",\"metrics\":{\"rqt\":{\"1767225600\":[100.0,3]}}}]",

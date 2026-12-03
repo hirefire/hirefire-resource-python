@@ -23,8 +23,8 @@
           "0"
         ],
         [
-          "HireFire-Token",
-          "golden-token"
+          "Authorization",
+          "Bearer golden-token"
         ],
         [
           "HireFire-Process-ID",
@@ -59,8 +59,8 @@
           "application/json"
         ],
         [
-          "HireFire-Token",
-          "golden-token"
+          "Authorization",
+          "Bearer golden-token"
         ]
       ],
       "body": "[{\"name\":\"worker\",\"metrics\":{\"jqs\":{\"1767225600\":42}}}]",

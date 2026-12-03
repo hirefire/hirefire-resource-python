@@ -127,7 +127,7 @@ class FakeServer:
                 request = self._read_request(reader)
                 if request is None:
                     break
-                if request.header("HireFire-Token") is None:
+                if not (request.header("Authorization") or "").startswith("Bearer "):
                     with self._mutex:
                         self._strangers += 1
                     break
