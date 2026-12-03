@@ -414,7 +414,18 @@ def test_proxy_variables_of_the_environment_are_not_followed(
     finally:
         proxy.stop()
 
-    assert proxy.accepted == 0
+    assert proxy.requests == []
+
+
+def test_a_request_without_the_token_header_is_not_counted_by_the_test_server(
+    fake_server,
+):
+    with socket.create_connection(fake_server.address) as stranger:
+        stranger.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        assert stranger.recv(1) == b""
+
+    assert fake_server.requests == []
+    assert fake_server.accepted == 0
 
 
 def test_a_failed_lease_request_is_logged_and_leaves_the_dispatcher_running(

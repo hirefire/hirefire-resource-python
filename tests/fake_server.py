@@ -36,6 +36,7 @@ class FakeServer:
         self._requests = []
         self._sockets = []
         self._accepted = 0
+        self._strangers = 0
         self._closed = False
         self._mutex = threading.Lock()
         self._server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -63,7 +64,7 @@ class FakeServer:
     @property
     def accepted(self):
         with self._mutex:
-            return self._accepted
+            return self._accepted - self._strangers
 
     @property
     def open_sockets(self):
@@ -125,6 +126,10 @@ class FakeServer:
             while True:
                 request = self._read_request(reader)
                 if request is None:
+                    break
+                if request.header("HireFire-Token") is None:
+                    with self._mutex:
+                        self._strangers += 1
                     break
                 with self._mutex:
                     self._requests.append(request)
