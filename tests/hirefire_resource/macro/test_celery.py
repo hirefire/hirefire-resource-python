@@ -1477,6 +1477,18 @@ def _clear_broker_env(monkeypatch):
         monkeypatch.delenv(key, raising=False)
 
 
+def test_a_blank_variable_of_the_broker_ladder_is_absent(monkeypatch):
+    _clear_broker_env(monkeypatch)
+    monkeypatch.setenv("CELERY_BROKER_URL", "  ")
+    monkeypatch.setenv("REDIS_URL", " redis://redis-url/0 ")
+
+    assert _resolve_broker_url(None) == "redis://redis-url/0"
+
+    monkeypatch.setenv("REDIS_URL", "")
+
+    assert _resolve_broker_url(None) == "amqp://guest:guest@localhost:5672"
+
+
 def test_resolve_broker_url_multi_key_precedence(monkeypatch):
     _clear_broker_env(monkeypatch)
     monkeypatch.setenv("OPENREDIS_URL", "redis://openredis/0")

@@ -1,7 +1,6 @@
 import asyncio
 import functools
 import json
-import os
 import socket
 import threading
 import time
@@ -17,6 +16,7 @@ from celery.signals import before_task_publish
 from dateutil.parser import parse
 
 from hirefire_resource.errors import SampleIncompleteError, SampleNotReadyError
+from hirefire_resource.identity import env
 from hirefire_resource.log import format_error, quote, redact, safe_log
 from hirefire_resource.plan import hooks as _plan_hooks
 from hirefire_resource.strategy import JQS
@@ -341,7 +341,7 @@ def _resolve_broker_url(broker_url: str | None) -> str:
         "REDISCLOUD_URL",
         "OPENREDIS_URL",
     ):
-        value = os.environ.get(key)
+        value = env(key)
         if value:
             return value
 
@@ -565,9 +565,7 @@ def _is_fallback_app(app: Any, default: Any) -> bool:
 
 
 def plan_connection_options() -> dict[str, Any]:
-    from hirefire_resource.identity import presence
-
-    url = presence(os.environ.get("HIREFIRE_CELERY_BROKER_URL"))
+    url = env("HIREFIRE_CELERY_BROKER_URL")
     if url:
         return {"broker_url": url}
     apps = _host_apps()

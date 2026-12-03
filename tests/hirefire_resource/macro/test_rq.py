@@ -604,6 +604,18 @@ def test_resolve_redis_url_multi_key_precedence(monkeypatch):
     assert _resolve_redis_url(None) == "redis://redis-url/0"
 
 
+def test_a_blank_variable_of_the_redis_ladder_is_absent(monkeypatch):
+    _clear_redis_env(monkeypatch)
+    monkeypatch.setenv("REDIS_TLS_URL", "  ")
+    monkeypatch.setenv("REDIS_URL", " redis://redis-url/0 ")
+
+    assert _resolve_redis_url(None) == "redis://redis-url/0"
+
+    monkeypatch.setenv("REDIS_URL", "")
+
+    assert _resolve_redis_url(None) == "redis://localhost:6379/0"
+
+
 def test_resolve_redis_url_explicit_wins_over_env(monkeypatch):
     _clear_redis_env(monkeypatch)
     monkeypatch.setenv("REDIS_URL", "redis://from-env/0")

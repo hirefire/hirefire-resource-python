@@ -1169,6 +1169,14 @@ async def test_async_broker_xor_broker_url():
         broker.close()
 
 
+def test_a_blank_variable_of_the_broker_ladder_is_absent(monkeypatch):
+    _clear_broker_env(monkeypatch)
+    monkeypatch.setenv("AMQP_URL", "  ")
+    monkeypatch.setenv("REDIS_URL", " redis://redis-url/0 ")
+
+    assert dramatiq_macro._resolve_broker_url(None) == "redis://redis-url/0"
+
+
 def test_resolve_broker_url_multi_key_precedence(monkeypatch):
     _clear_broker_env(monkeypatch)
     monkeypatch.setenv("OPENREDIS_URL", "redis://openredis/0")

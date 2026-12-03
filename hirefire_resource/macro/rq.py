@@ -1,11 +1,11 @@
 import asyncio
-import os
 import time
 from datetime import datetime
 from typing import Any
 
 import redis
 
+from hirefire_resource.identity import env
 from hirefire_resource.log import redact
 from hirefire_resource.plan import hooks as _plan_hooks
 from hirefire_resource.strategy import JQS
@@ -39,11 +39,11 @@ def plan_options(strategy: object, options: object) -> dict[str, Any]:
 def _resolve_redis_url(redis_url: str | None) -> str:
     return (
         redis_url
-        or os.getenv("REDIS_TLS_URL")
-        or os.getenv("REDIS_URL")
-        or os.getenv("REDISTOGO_URL")
-        or os.getenv("REDISCLOUD_URL")
-        or os.getenv("OPENREDIS_URL")
+        or env("REDIS_TLS_URL")
+        or env("REDIS_URL")
+        or env("REDISTOGO_URL")
+        or env("REDISCLOUD_URL")
+        or env("OPENREDIS_URL")
         or "redis://localhost:6379/0"
     )
 
@@ -202,9 +202,7 @@ def _iso_to_unix(iso_time: str) -> float | None:
 
 
 def plan_connection_options() -> dict[str, Any]:
-    from hirefire_resource.identity import presence
-
-    url = presence(os.environ.get("HIREFIRE_RQ_URL"))
+    url = env("HIREFIRE_RQ_URL")
     return {"redis_url": url} if url else {}
 
 

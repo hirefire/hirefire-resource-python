@@ -66,6 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - RQ job queue latency skips an unreadable job timestamp instead of failing the whole sample.
 - RQ Redis samples time out after 5 seconds when the broker does not respond.
 - RQ samples with no queue names use RQ's registered queue set instead of scanning Redis with `KEYS`.
+- A broker URL variable that holds only white space, such as `REDIS_URL=" "`, counts as unset, and white space around a URL is removed. 1.x passed either to the broker library.
 
 ## [1.0.4] - 2026-01-09
 

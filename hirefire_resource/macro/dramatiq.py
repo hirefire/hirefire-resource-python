@@ -1,12 +1,11 @@
 import asyncio
 import copy
 import json
-import os
 import sys
 import time
 from typing import Any
 
-from hirefire_resource.identity import presence
+from hirefire_resource.identity import env
 from hirefire_resource.log import redact
 from hirefire_resource.plan import hooks as _plan_hooks
 from hirefire_resource.utility import normalize_queues, redis_tls_options
@@ -177,13 +176,13 @@ async def async_job_queue_latency(
 
 def plan_connection_options() -> dict[str, Any]:
     out: dict[str, Any] = {}
-    url = presence(os.environ.get("HIREFIRE_DRAMATIQ_URL"))
+    url = env("HIREFIRE_DRAMATIQ_URL")
     broker = _app_broker()
     if url:
         out["broker_url"] = url
     elif _is_redis_broker(broker) or _is_rabbitmq_broker(broker):
         out["broker"] = broker
-    namespace = presence(os.environ.get("HIREFIRE_DRAMATIQ_NAMESPACE"))
+    namespace = env("HIREFIRE_DRAMATIQ_NAMESPACE")
     if namespace:
         out["namespace"] = namespace
     return out
@@ -229,7 +228,7 @@ def _resolve_broker_url(broker_url: str | None) -> str:
         "REDISCLOUD_URL",
         "OPENREDIS_URL",
     ):
-        value = os.environ.get(key)
+        value = env(key)
         if value:
             return value
 
@@ -246,7 +245,7 @@ def _resolve_namespace(namespace: str | None, broker: object | None) -> str:
         if broker_ns is not None and str(broker_ns).strip():
             return str(broker_ns).strip()
 
-    env_ns = presence(os.environ.get("HIREFIRE_DRAMATIQ_NAMESPACE"))
+    env_ns = env("HIREFIRE_DRAMATIQ_NAMESPACE")
     if env_ns:
         return env_ns
     return _DEFAULT_NAMESPACE
