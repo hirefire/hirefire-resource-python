@@ -27,10 +27,6 @@
           "golden-token"
         ],
         [
-          "HireFire-Agent",
-          "Python-2.0.0"
-        ],
-        [
           "HireFire-Process-ID",
           "<uuid>"
         ]
@@ -65,10 +61,6 @@
         [
           "HireFire-Token",
           "golden-token"
-        ],
-        [
-          "HireFire-Agent",
-          "Python-2.0.0"
         ]
       ],
       "body": "[{\"name\":\"worker\",\"metrics\":{\"jqs\":{\"1767225600\":42}}}]",

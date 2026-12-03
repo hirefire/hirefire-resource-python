@@ -29,10 +29,6 @@
         [
           "HireFire-Token",
           "golden-token"
-        ],
-        [
-          "HireFire-Agent",
-          "Python-2.0.0"
         ]
       ],
       "body": "[{\"name\":\"worker\",\"metrics\":{\"cpu\":{\"1767225600\":\"<Float>\"}}}]",

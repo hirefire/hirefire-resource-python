@@ -27,10 +27,6 @@
           "golden-token"
         ],
         [
-          "HireFire-Agent",
-          "Python-2.0.0"
-        ],
-        [
           "HireFire-Process-ID",
           "<uuid>"
         ]
@@ -65,10 +61,6 @@
         [
           "HireFire-Token",
           "golden-token"
-        ],
-        [
-          "HireFire-Agent",
-          "Python-2.0.0"
         ]
       ],
       "body": "[{\"name\":\"worker\",\"metrics\":{\"jqs\":{\"1767225600\":3},\"wrk\":{\"1767225600\":0}},\"sample_trace\":{\"wave_ms\":\"<Float>\",\"ops\":[{\"adapter\":\"rq\",\"strategy\":\"jqs\",\"queues\":[\"default\"],\"options\":{\"skip_working\":true},\"ms\":\"<Float>\"},{\"adapter\":\"rq\",\"strategy\":\"jql\",\"queues\":[\"empty\"],\"options\":{},\"ms\":\"<Float>\"}]}},{\"name\":\"latency\",\"metrics\":{\"jql\":{\"1767225600\":0.0},\"wrk\":{\"1767225600\":0}}}]",

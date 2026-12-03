@@ -147,7 +147,6 @@ class Client:
             {
                 "Content-Type": "application/json",
                 "HireFire-Token": token,
-                "HireFire-Agent": f"Python-{VERSION}",
             },
         )
 
@@ -162,7 +161,6 @@ class Client:
             "",
             {
                 "HireFire-Token": token,
-                "HireFire-Agent": f"Python-{VERSION}",
                 "HireFire-Process-ID": process_id,
             },
         )

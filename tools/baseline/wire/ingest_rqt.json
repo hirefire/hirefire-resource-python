@@ -29,10 +29,6 @@
         [
           "HireFire-Token",
           "golden-token"
-        ],
-        [
-          "HireFire-Agent",
-          "Python-2.0.0"
         ]
       ],
       "body": "[{\"name\":\"web\",\"metrics\":{\"rqt\":{\"1767225600\":[100.0,3]}}}]",
