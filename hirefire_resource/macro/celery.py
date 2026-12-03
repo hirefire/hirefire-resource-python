@@ -368,8 +368,14 @@ def _job_queue_latency_rabbitmq(channel: Any, queue: str) -> float:
             return 0.0
         finally:
             _return_to_queue(channel, message.delivery_tag)
-    except ChannelError:
-        return 0.0
+    except ChannelError as error:
+        if _queue_missing(error):
+            return 0.0
+        raise
+
+
+def _queue_missing(error: ChannelError) -> bool:
+    return error.reply_code == 404
 
 
 def _return_to_queue(channel: Any, delivery_tag: int) -> None:
@@ -398,8 +404,10 @@ def _job_queue_size_rabbitmq(channel: Any, queue: str, arguments: Any = None) ->
         return channel.queue_declare(
             queue=queue, passive=True, arguments=arguments
         ).message_count
-    except ChannelError:
-        return 0
+    except ChannelError as error:
+        if _queue_missing(error):
+            return 0
+        raise
 
 
 class _HeldTasks:

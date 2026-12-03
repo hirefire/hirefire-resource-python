@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from amqp.exceptions import AccessRefused, NotFound, ResourceLocked
 from celery import Celery, _state, current_app
 from kombu import Queue, pools
 
@@ -26,6 +27,7 @@ from hirefire_resource.macro.celery import (
     ChannelError,
     _job_queue_latency_rabbitmq,
     _job_queue_latency_redis,
+    _job_queue_size_rabbitmq,
     _resolve_broker_url,
     async_job_queue_latency,
     async_job_queue_size,
@@ -987,19 +989,62 @@ def test_job_queue_latency_rabbitmq_empty_queue_is_float_zero():
     assert latency == 0
 
 
-def test_job_queue_latency_rabbitmq_channel_error_is_float_zero():
-    try:
-        error = ChannelError("NOT_FOUND")
-    except TypeError:
-        error = ChannelError(404, "NOT_FOUND", (60, 20))
-
+def channel_that_raises(error):
     class FakeChannel:
         def basic_get(self, queue):
             raise error
 
-    latency = _job_queue_latency_rabbitmq(FakeChannel(), "celery")
+        def queue_declare(self, **options):
+            raise error
+
+    return FakeChannel()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [NotFound("NOT_FOUND"), ChannelError("NOT_FOUND", (50, 10), reply_code=404)],
+)
+def test_a_rabbitmq_queue_that_does_not_exist_counts_as_empty(error):
+    latency = _job_queue_latency_rabbitmq(channel_that_raises(error), "celery")
+
     _assert_float_seconds(latency)
     assert latency == 0
+    assert _job_queue_size_rabbitmq(channel_that_raises(error), "celery") == 0
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        AccessRefused("ACCESS_REFUSED"),
+        ResourceLocked("RESOURCE_LOCKED"),
+        ChannelError("PRECONDITION_FAILED", (60, 70), reply_code=406),
+        ChannelError("channel closed"),
+    ],
+)
+def test_another_channel_error_of_rabbitmq_fails_the_sample(error):
+    with pytest.raises(ChannelError) as size:
+        _job_queue_size_rabbitmq(channel_that_raises(error), "celery")
+    with pytest.raises(ChannelError) as latency:
+        _job_queue_latency_rabbitmq(channel_that_raises(error), "celery")
+
+    assert size.value is error
+    assert latency.value is error
+
+
+def test_a_peeked_message_that_cannot_be_returned_fails_the_sample():
+    error = ChannelError("PRECONDITION_FAILED", (60, 120), reply_code=406)
+
+    class FakeChannel:
+        def basic_get(self, queue):
+            return SimpleNamespace(headers={}, delivery_tag=7)
+
+        def send_method(self, *arguments):
+            raise error
+
+    with pytest.raises(ChannelError) as raised:
+        _job_queue_latency_rabbitmq(FakeChannel(), "celery")
+
+    assert raised.value is error
 
 
 def _held_tasks_control():
