@@ -3,11 +3,20 @@ import logging
 import os
 import re
 
-_USERINFO = re.compile(r"(://)\S*@")
+_RUN = re.compile(r"\S+")
 
 
 def redact(text: str) -> str:
-    return _USERINFO.sub(r"\1***@", text)
+    return _RUN.sub(_hide_credentials, text)
+
+
+def _hide_credentials(run: re.Match[str]) -> str:
+    text = run.group()
+    start = text.find("://")
+    stop = text.rfind("@")
+    if start >= 0 and stop >= start + 3:
+        return f"{text[: start + 3]}***{text[stop:]}"
+    return text
 
 
 def quote(value: object) -> str:

@@ -1,5 +1,6 @@
 import io
 import logging
+import time
 
 import pytest
 
@@ -190,6 +191,16 @@ def test_format_error_names_the_class_of_an_error_whose_text_cannot_be_built():
             raise RuntimeError("no text")
 
     assert format_error(Unreadable()) == "an error that cannot be shown (Unreadable)"
+
+
+def test_format_error_takes_linear_time_for_a_text_of_many_urls_without_credentials():
+    error = RuntimeError("http://a," * 16_000)
+
+    started = time.monotonic()
+    line = format_error(error)
+
+    assert time.monotonic() - started < 2
+    assert line == "RuntimeError: " + "http://a," * 16_000
 
 
 def test_format_error_keeps_an_error_text_on_one_line():
