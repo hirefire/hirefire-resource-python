@@ -17,7 +17,10 @@ def quote(value: object) -> str:
 
 
 def format_error(error: BaseException) -> str:
-    return _on_one_line(redact(f"{type(error).__name__}: {error}"))
+    try:
+        return _on_one_line(redact(f"{type(error).__name__}: {error}"))
+    except Exception:
+        return f"an error that cannot be shown ({type(error).__name__})"
 
 
 def _on_one_line(text: str) -> str:

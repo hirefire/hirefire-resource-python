@@ -53,6 +53,23 @@ def test_requests_that_fail_the_same_way_log_one_line_with_the_error_class(
     ]
 
 
+def test_an_error_whose_text_cannot_be_built_does_not_break_the_request(
+    set_HIREFIRE_TOKEN, caplog, monkeypatch
+):
+    monkeypatch.setenv("DYNO", "web.1")
+
+    class Unreadable(Exception):
+        def __str__(self):
+            raise RuntimeError("no text")
+
+    with patch.object(Dispatcher, "start", side_effect=Unreadable()):
+        process_request_queue_time(recent_request_start())
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "[HireFire] Middleware error: an error that cannot be shown (Unreadable)"
+    ]
+
+
 def test_a_raising_logger_does_not_break_the_request(set_HIREFIRE_TOKEN, monkeypatch):
     monkeypatch.setenv("DYNO", "web.1")
     with patch.object(Dispatcher, "start"):

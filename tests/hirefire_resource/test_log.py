@@ -184,6 +184,14 @@ def test_format_error_hides_a_url_up_to_its_last_at_sign():
     assert format_error(error) == "RuntimeError: redis://***@b failed"
 
 
+def test_format_error_names_the_class_of_an_error_whose_text_cannot_be_built():
+    class Unreadable(Exception):
+        def __str__(self):
+            raise RuntimeError("no text")
+
+    assert format_error(Unreadable()) == "an error that cannot be shown (Unreadable)"
+
+
 def test_format_error_keeps_an_error_text_on_one_line():
     error = RuntimeError("bad\x00reply\r\n[HireFire] forged \u2028line")
 
