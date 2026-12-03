@@ -82,7 +82,7 @@ def test_dyno_without_callable_raises_for_a_non_web_name(config):
 
 
 def test_dyno_rejects_non_callable_sampler_without_reserving_name(config):
-    with pytest.raises(TypeError, match="must be callable"):
+    with pytest.raises(TypeError, match="Invalid sampler 1 for config.dyno"):
         config.dyno("worker", 1)
     config.dyno("worker", lambda: 1)
     assert list(config.job_queues)[0].name == "worker"
@@ -116,11 +116,27 @@ def test_rejected_registration_does_not_reserve_name(config):
     assert list(config.job_queues)[0].name == "worker"
 
 
-def test_empty_name_raises(config):
-    with pytest.raises(ValueError):
-        config.dyno("")
-    with pytest.raises(ValueError):
-        config.dyno("   ")
+@pytest.mark.parametrize("name, shown", [(None, "None"), ("", '""'), ("   ", '"   "')])
+def test_an_empty_name_raises_and_shows_the_argument_as_it_was_passed(
+    config, name, shown
+):
+    with pytest.raises(ValueError) as raised:
+        config.dyno(name, lambda: 1)
+
+    assert str(raised.value) == (
+        f"config.dyno requires a dyno name as its first argument (got {shown})."
+    )
+
+
+@pytest.mark.parametrize("sampler, shown", [(5, "5"), ("count", '"count"')])
+def test_a_sampler_that_cannot_be_called_raises_and_shows_it(config, sampler, shown):
+    with pytest.raises(TypeError) as raised:
+        config.dyno("worker", sampler)
+
+    assert str(raised.value) == (
+        f"Invalid sampler {shown} for config.dyno. "
+        "Pass a callable for job-queue metrics."
+    )
 
 
 def test_dyno_accepts_hyphenated_name(config):

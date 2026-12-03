@@ -64,8 +64,8 @@ class Configuration:
         if sampler is not None:
             if not callable(sampler):
                 raise TypeError(
-                    f"config.dyno({name!r}) sampler must be callable, "
-                    f"got {type(sampler).__name__}."
+                    f"Invalid sampler {quote(sampler)} for config.dyno. "
+                    "Pass a callable for job-queue metrics."
                 )
             self._register(name, sampler)
             return
@@ -190,7 +190,8 @@ class Configuration:
 
         if not coerced:
             raise ValueError(
-                f"config.dyno requires a dyno name as its first argument (got {coerced!r})."
+                "config.dyno requires a dyno name as its first argument "
+                f"(got {quote(name)})."
             )
 
         byte_len = len(coerced.encode("utf-8"))
