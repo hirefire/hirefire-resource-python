@@ -62,12 +62,21 @@ def reinit_macros_after_fork(logger: object) -> None:
 
 
 def release_macros(logger: object) -> None:
-    _each_macro(logger, "release", lambda _name, macro: macro.release())
+    _each_macro(
+        logger, "release", lambda _name, macro: macro.release(), imported_only=True
+    )
 
 
-def _each_macro(logger: object, hook: str, call: Callable[[str, Any], None]) -> None:
+def _each_macro(
+    logger: object,
+    hook: str,
+    call: Callable[[str, Any], None],
+    imported_only: bool = False,
+) -> None:
     for name in ADAPTERS:
         try:
+            if imported_only and ADAPTERS[name] not in sys.modules:
+                continue
             macro = load_macro(name)
             if macro is not None and not isinstance(macro, Exception):
                 call(name, macro)

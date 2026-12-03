@@ -1,6 +1,7 @@
 import importlib
 import logging
 import sys
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -229,6 +230,38 @@ def test_an_end_hook_that_raises_is_logged_and_the_others_still_run(
     assert messages(caplog) == [
         '[HireFire] after_sample_job_queues for "celery" raised RuntimeError: cache gone'
     ]
+
+
+@pytest.mark.parametrize("host", HOSTS)
+def test_a_release_imports_no_macro_of_a_library_that_the_host_has_loaded(
+    monkeypatch, host
+):
+    imported = []
+    monkeypatch.setitem(sys.modules, host, object())
+    monkeypatch.delitem(sys.modules, plan.ADAPTERS[host], raising=False)
+    monkeypatch.setattr(
+        plan, "importlib", SimpleNamespace(import_module=imported.append)
+    )
+
+    plan.release_macros(logger())
+
+    assert imported == []
+    assert plan.ADAPTERS[host] not in sys.modules
+
+
+@pytest.mark.parametrize("host", HOSTS)
+def test_a_release_reaches_a_macro_that_is_imported_already(monkeypatch, host):
+    released = []
+    monkeypatch.setitem(sys.modules, host, object())
+    monkeypatch.setitem(
+        sys.modules,
+        plan.ADAPTERS[host],
+        fake_macro(release=lambda: released.append(host)),
+    )
+
+    plan.release_macros(logger())
+
+    assert released == [host]
 
 
 def test_a_macro_that_is_not_loaded_or_failed_to_import_gets_no_hook(

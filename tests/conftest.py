@@ -176,6 +176,9 @@ def load_macros(monkeypatch):
 
     def load(**macros):
         monkeypatch.setattr(plan, "load_macro", macros.get)
+        for name, macro in macros.items():
+            if macro is not None and not isinstance(macro, Exception):
+                monkeypatch.setitem(sys.modules, plan.ADAPTERS[name], macro)
 
     return load
 
