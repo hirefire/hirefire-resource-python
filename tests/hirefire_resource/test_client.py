@@ -124,6 +124,18 @@ class TlsThatWrapsNothing:
 
 
 @pytest.fixture
+def tls_contexts(monkeypatch):
+    made = []
+
+    def make():
+        made.append(TlsThatWrapsNothing())
+        return made[-1]
+
+    monkeypatch.setattr(ssl, "create_default_context", make)
+    return made
+
+
+@pytest.fixture
 def every_address_is_the_server(server, monkeypatch):
     connect = Client._connect
     monkeypatch.setattr(
@@ -1033,25 +1045,95 @@ def test_a_connection_never_opens_a_socket_on_its_own(server, client):
     assert client._connection.auto_open == 0
 
 
-def test_prepare_loads_the_idna_codec_and_makes_a_tls_context_once(monkeypatch):
-    made = []
+def test_prepare_loads_the_idna_codec_once_and_makes_the_tls_context_of_the_connections(
+    server, client, tls_contexts, monkeypatch
+):
+    looked_up = []
     monkeypatch.setattr(Client, "_prepared", False)
-    monkeypatch.setattr(client_module, "codecs", SimpleNamespace(lookup=made.append))
-    monkeypatch.setattr(ssl, "create_default_context", lambda: made.append("tls"))
+    monkeypatch.setattr(
+        client_module, "codecs", SimpleNamespace(lookup=looked_up.append)
+    )
+    monkeypatch.setenv("HIREFIRE_DATA_URL", f"https://127.0.0.1:{server.port}")
 
     Client.prepare()
     Client.prepare()
+    made_by_prepare = len(tls_contexts)
+    client.submit_samples("[]")
+    client.close()
+    client.submit_samples("[]")
 
-    assert made == ["idna", "tls"]
+    assert looked_up == ["idna"]
+    assert made_by_prepare == 1
+    assert len(tls_contexts) == 1
+    assert tls_contexts[0].protocols == ["http/1.1"]
+    assert tls_contexts[0].log == ["wrap_socket", "wrap_socket"]
 
 
-def test_prepare_leaves_a_tls_failure_to_the_first_request(monkeypatch):
+def test_prepare_leaves_a_tls_failure_to_the_first_request(
+    server, client, tls_contexts, monkeypatch
+):
     def fail():
         raise ssl.SSLError("no certificates")
 
     monkeypatch.setattr(Client, "_prepared", False)
-    monkeypatch.setattr(ssl, "create_default_context", fail)
+    monkeypatch.setenv("HIREFIRE_DATA_URL", f"https://127.0.0.1:{server.port}")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ssl, "create_default_context", fail)
+        Client.prepare()
+    Client.prepare()
+    made_by_prepare = len(tls_contexts)
+    client.submit_samples("[]")
+
+    assert Client._prepared
+    assert made_by_prepare == 0
+    assert [context.log for context in tls_contexts] == [["wrap_socket"]]
+
+
+def test_prepare_makes_no_tls_context_in_a_child_of_the_process_that_prepared(
+    tls_contexts, monkeypatch
+):
+    inherited = TlsThatWrapsNothing()
+    monkeypatch.setattr(Client, "_prepared", True)
+    monkeypatch.setattr(Client, "_tls", (os.getpid() + 1, inherited))
 
     Client.prepare()
 
-    assert Client._prepared
+    assert tls_contexts == []
+    assert Client._tls == (os.getpid() + 1, inherited)
+
+
+def test_a_connection_opened_after_a_dropped_one_makes_no_further_tls_context(
+    server, client, tls_contexts, monkeypatch
+):
+    monkeypatch.setenv("HIREFIRE_DATA_URL", f"https://127.0.0.1:{server.port}")
+
+    client.submit_samples("[]")
+    client.close()
+    client.submit_samples("[]")
+    other = Client(client._configuration)
+    other.submit_samples("[]")
+
+    assert server.accepted == 3
+    assert len(tls_contexts) == 1
+    assert tls_contexts[0].protocols == ["http/1.1"]
+    assert tls_contexts[0].log == ["wrap_socket"] * 3
+
+
+def test_a_tls_context_that_another_process_made_is_left_alone_and_one_is_made_once(
+    server, client, tls_contexts, monkeypatch
+):
+    inherited = TlsThatWrapsNothing()
+    monkeypatch.setattr(Client, "_tls", (os.getpid() + 1, inherited))
+    monkeypatch.setenv("HIREFIRE_DATA_URL", f"https://127.0.0.1:{server.port}")
+
+    client.submit_samples("[]")
+    client.close()
+    client.submit_samples("[]")
+
+    assert inherited.log == []
+    assert inherited.protocols is None
+    assert len(tls_contexts) == 1
+    assert tls_contexts[0].protocols == ["http/1.1"]
+    assert tls_contexts[0].log == ["wrap_socket", "wrap_socket"]
+    assert Client._tls == (os.getpid(), tls_contexts[0])

@@ -106,6 +106,7 @@ class Client:
     SEND_BYTES = 16_384
     KEEP_ALIVE_TIMEOUT = 60
     _prepared = False
+    _tls: tuple[int, ssl.SSLContext] | None = None
 
     @classmethod
     def prepare(cls) -> None:
@@ -114,9 +115,19 @@ class Client:
         cls._prepared = True
         try:
             codecs.lookup("idna")
-            ssl.create_default_context()
+            cls._tls_context()
         except Exception:
             pass
+
+    @classmethod
+    def _tls_context(cls) -> ssl.SSLContext:
+        kept = cls._tls
+        if kept is not None and kept[0] == os.getpid():
+            return kept[1]
+        context = ssl.create_default_context()
+        context.set_alpn_protocols(["http/1.1"])
+        cls._tls = (os.getpid(), context)
+        return context
 
     def __init__(
         self, configuration: "Configuration", timeout: float = TIMEOUT
@@ -260,8 +271,7 @@ class Client:
         context = None
         connection = http.client.HTTPConnection(host, uri.port)
         if uri.scheme == "https":
-            context = ssl.create_default_context()
-            context.set_alpn_protocols(["http/1.1"])
+            context = self._tls_context()
             connection = http.client.HTTPSConnection(host, uri.port, context=context)
         connection.auto_open = 0
 

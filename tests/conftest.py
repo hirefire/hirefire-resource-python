@@ -85,6 +85,13 @@ def no_celery_app_of_the_process(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_tls_context_of_another_test(monkeypatch):
+    from hirefire_resource.client import Client
+
+    monkeypatch.setattr(Client, "_tls", None, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def reset_hirefire(request, monkeypatch):
     if "macro" in request.node.path.parts:
         yield
