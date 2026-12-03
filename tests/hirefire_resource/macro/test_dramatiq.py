@@ -947,6 +947,29 @@ def test_job_queue_size_invalid_eta_type_skipped():
         client.close()
 
 
+def test_a_time_that_is_an_infinite_number_is_skipped_in_the_size_and_the_latency():
+    client = redis.Redis.from_url(redis_url)
+    try:
+        delayed = str(uuid.uuid4())
+        client.rpush(f"{NAMESPACE}:default.DQ", delayed)
+        client.hset(
+            f"{NAMESPACE}:default.DQ.msgs",
+            delayed,
+            _encode(options={"redis_message_id": delayed, "eta": float("inf")}),
+        )
+        head = str(uuid.uuid4())
+        client.rpush(f"{NAMESPACE}:default", head)
+        client.hset(
+            f"{NAMESPACE}:default.msgs",
+            head,
+            _encode(options={"redis_message_id": head}, message_timestamp=float("inf")),
+        )
+        assert job_queue_size("default", broker_url=redis_url) == 1
+        assert job_queue_latency("default", broker_url=redis_url) == 0
+    finally:
+        client.close()
+
+
 def test_job_queue_latency_missing_or_future_message_timestamp_is_zero(monkeypatch):
     import json
 

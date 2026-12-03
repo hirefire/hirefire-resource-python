@@ -445,7 +445,7 @@ def _message_options(message: Any) -> dict[str, Any]:
 def _milliseconds(value: object) -> int | None:
     try:
         return int(value)  # type: ignore[call-overload]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
