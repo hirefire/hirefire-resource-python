@@ -1,7 +1,8 @@
 import json
 import logging
-import os
 import re
+
+from hirefire_resource.identity import env
 
 _RUN = re.compile(r"[^ \t\n\v\f\r]+")
 
@@ -40,8 +41,8 @@ def _on_one_line(text: str) -> str:
 
 
 def verbose() -> bool:
-    value = os.environ.get("HIREFIRE_VERBOSE", "")
-    return bool(value) and value.lower() not in ("0", "false", "no")
+    value = env("HIREFIRE_VERBOSE")
+    return value is not None and value.lower() not in ("0", "false", "no")
 
 
 def safe_log(logger: object, level: str, message: str) -> None:

@@ -1021,6 +1021,10 @@
   },
   "hirefire_resource.log": {
     "names": {
+      "env": {
+        "from": "hirefire_resource.identity",
+        "kind": "import"
+      },
       "format_error": {
         "kind": "function",
         "signature": "(error: BaseException) -> str"

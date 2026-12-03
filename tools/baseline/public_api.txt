@@ -226,6 +226,7 @@ hirefire_resource.lease.Response  (import from hirefire_resource.client)
 hirefire_resource.lease.TYPE_CHECKING = False  constant
 hirefire_resource.lease.dataclass  (import from dataclasses)
 hirefire_resource.lease.presence  (import from hirefire_resource.identity)
+hirefire_resource.log.env  (import from hirefire_resource.identity)
 hirefire_resource.log.format_error(error: BaseException) -> str  function
 hirefire_resource.log.quote(value: object) -> str  function
 hirefire_resource.log.redact(text: str) -> str  function

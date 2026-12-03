@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from hirefire_resource.log import format_error, quote, safe_log
+from hirefire_resource.log import format_error, quote, safe_log, verbose
 from tests.helpers import STARTING, boot_in_a_new_process
 
 HOST_FORMAT = "host %(levelname)s %(name)s %(message)s"
@@ -262,3 +262,36 @@ def test_quote_puts_a_text_in_double_quotes_on_one_line_and_leaves_another_value
     value, expected
 ):
     assert quote(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("1", True),
+        (" 1 ", True),
+        ("true", True),
+        ("\tyes\n", True),
+        ("0", False),
+        ("false", False),
+        ("No", False),
+        (" false\n", False),
+        ("\tFALSE ", False),
+        (" 0 ", False),
+        (" no\r\n", False),
+        (" ", False),
+        ("\n", False),
+        ("", False),
+    ],
+)
+def test_the_verbose_lines_follow_the_value_of_the_variable_without_the_space_around_it(
+    monkeypatch, value, expected
+):
+    monkeypatch.setenv("HIREFIRE_VERBOSE", value)
+
+    assert verbose() is expected
+
+
+def test_the_verbose_lines_are_off_without_the_variable(monkeypatch):
+    monkeypatch.delenv("HIREFIRE_VERBOSE", raising=False)
+
+    assert verbose() is False
