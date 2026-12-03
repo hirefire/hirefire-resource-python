@@ -193,6 +193,25 @@ def test_format_error_names_the_class_of_an_error_whose_text_cannot_be_built():
     assert format_error(Unreadable()) == "an error that cannot be shown (Unreadable)"
 
 
+@pytest.mark.parametrize("space", ["\xa0", chr(0x2028), "\x85", chr(0x3000)])
+def test_format_error_hides_a_password_that_holds_white_space_outside_ascii(space):
+    error = RuntimeError(f"redis://user:first{space}second@host:6379/0 failed")
+
+    line = format_error(error)
+
+    assert "first" not in line
+    assert "second" not in line
+    assert line == "RuntimeError: redis://***@host:6379/0 failed"
+
+
+@pytest.mark.parametrize("space", [" ", "\t", "\n", "\v", "\f", "\r"])
+def test_format_error_ends_a_url_at_ascii_white_space(space):
+    line = format_error(RuntimeError(f"redis://host:6379/0{space}user@example.com"))
+
+    assert line.startswith("RuntimeError: redis://host:6379/0")
+    assert line.endswith("user@example.com")
+
+
 def test_format_error_takes_linear_time_for_a_text_of_many_urls_without_credentials():
     error = RuntimeError("http://a," * 16_000)
 

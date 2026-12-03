@@ -3,7 +3,7 @@ import logging
 import os
 import re
 
-_RUN = re.compile(r"\S+")
+_RUN = re.compile(r"[^ \t\n\v\f\r]+")
 
 
 def redact(text: str) -> str:
