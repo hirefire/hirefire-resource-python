@@ -132,7 +132,6 @@ def run_tests(env, tests, sandbox):
         if not key.startswith("HIREFIRE_") and key not in ("FORCE_COLOR", "DYNO")
     }
     child_env["PYTHONDONTWRITEBYTECODE"] = "1"
-    child_env["PYTHONPATH"] = str(Path(__file__).resolve().parent)
     timeout = TIMEOUTS.get(env.split("-", 1)[1], DEFAULT_TIMEOUT)
     with tempfile.TemporaryFile("w+") as output:
         process = subprocess.Popen(
@@ -146,8 +145,6 @@ def run_tests(env, tests, sandbox):
                 "-rf",
                 "-p",
                 "no:cacheprovider",
-                "-p",
-                "mutation_warmup",
                 *tests,
             ],
             cwd=sandbox,

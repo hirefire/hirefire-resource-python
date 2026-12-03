@@ -36,9 +36,8 @@ No result is committed to this repository. Every script writes under `tools/resu
 
 ## Mutation run
 
-`bin/mutate run` runs a changed line with the tests whose coverage names it, not with the whole env. Three steps keep a verdict tied to the change:
+`bin/mutate run` runs a changed line with the tests whose coverage names it, not with the whole env. Two steps keep a verdict tied to the change:
 
-- A TLS context is made before the tests (`lib/mutation_warmup.py`), as an earlier test does in a full run. Without it the test that forks a web process fails by chance on the unchanged tree.
 - Every distinct set of tests first runs on the unchanged tree. The run stops when one fails.
 - A failing run counts as a kill when it fails a second time. The record of a kill names the test.
 
