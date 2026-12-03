@@ -2221,6 +2221,10 @@
             "signature": "(cls, content: str) -> int | None"
           }
         }
+      },
+      "env": {
+        "from": "hirefire_resource.identity",
+        "kind": "import"
       }
     }
   },

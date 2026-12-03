@@ -3,6 +3,8 @@ import math
 import os
 import time
 
+from hirefire_resource.identity import env
+
 
 class Usage:
     CGROUP_V2_USAGE = "/sys/fs/cgroup/cpu.stat"
@@ -143,7 +145,7 @@ class Usage:
 
     @classmethod
     def heroku_entitlement(cls) -> float | None:
-        if not os.environ.get("DYNO"):
+        if env("DYNO") is None:
             return None
 
         limit = cls._number(cls.read(cls.CEDAR_MEMORY_LIMIT))
@@ -153,7 +155,7 @@ class Usage:
 
     @classmethod
     def render_entitlement(cls) -> float | None:
-        if not os.environ.get("RENDER"):
+        if env("RENDER") is None:
             return None
 
         count = cls._number(os.environ.get("RENDER_CPU_COUNT"))

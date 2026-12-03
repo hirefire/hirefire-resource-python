@@ -501,6 +501,52 @@ def test_render_cpu_count_zero_or_non_numeric_falls_through(monkeypatch):
         assert Usage.available_cpus() == os.cpu_count()
 
 
+@pytest.fixture
+def three_processors(monkeypatch):
+    monkeypatch.setattr(os, "cpu_count", lambda: 3)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: {0, 1, 2}, raising=False)
+
+
+@pytest.mark.parametrize("blank", [" ", "\t", " \n", ""])
+def test_a_blank_dyno_variable_does_not_make_a_heroku_dyno(
+    monkeypatch, three_processors, blank
+):
+    monkeypatch.setenv("DYNO", blank)
+    with patch.object(
+        Usage, "read", side_effect=reading({Usage.CEDAR_MEMORY_LIMIT: "536870912"})
+    ):
+        assert Usage.available_cpus() == 3
+
+
+def test_a_dyno_variable_with_white_space_around_it_makes_a_heroku_dyno(
+    monkeypatch, three_processors
+):
+    monkeypatch.setenv("DYNO", " worker.1\n")
+    with patch.object(
+        Usage, "read", side_effect=reading({Usage.CEDAR_MEMORY_LIMIT: "536870912"})
+    ):
+        assert Usage.available_cpus() == 1.0
+
+
+@pytest.mark.parametrize("blank", [" ", "\t", " \n", ""])
+def test_a_blank_render_variable_does_not_make_a_render_service(
+    monkeypatch, three_processors, blank
+):
+    monkeypatch.setenv("RENDER", blank)
+    monkeypatch.setenv("RENDER_CPU_COUNT", "0.5")
+    with patch.object(Usage, "read", side_effect=reading({})):
+        assert Usage.available_cpus() == 3
+
+
+def test_a_render_variable_with_white_space_around_it_makes_a_render_service(
+    monkeypatch, three_processors
+):
+    monkeypatch.setenv("RENDER", " true\n")
+    monkeypatch.setenv("RENDER_CPU_COUNT", "0.5")
+    with patch.object(Usage, "read", side_effect=reading({})):
+        assert Usage.available_cpus() == 0.5
+
+
 def test_cgroup_quota_wins_over_render_entitlement(monkeypatch):
     monkeypatch.setenv("RENDER", "true")
     monkeypatch.setenv("RENDER_CPU_COUNT", "8")

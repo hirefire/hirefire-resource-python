@@ -496,6 +496,7 @@ hirefire_resource.source.cpu.usage.Usage.read(cls, path: str) -> str | None  cla
 hirefire_resource.source.cpu.usage.Usage.reading(cls) -> tuple[float | None, str | None]  classmethod
 hirefire_resource.source.cpu.usage.Usage.render_entitlement(cls) -> float | None  classmethod
 hirefire_resource.source.cpu.usage.Usage.stat_ticks(cls, content: str) -> int | None  classmethod
+hirefire_resource.source.cpu.usage.env  (import from hirefire_resource.identity)
 hirefire_resource.source.http.Buffer  (import from hirefire_resource.buffer)
 hirefire_resource.source.http.HTTP  class
 hirefire_resource.source.http.HTTP.__init__(self, name: str, buffer: hirefire_resource.buffer.Buffer) -> None  method
