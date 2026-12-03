@@ -377,6 +377,12 @@ def test_reading_falls_back_to_process_clock():
         assert source == "process"
 
 
+@pytest.fixture
+def three_processors(monkeypatch):
+    monkeypatch.setattr(os, "cpu_count", lambda: 3)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: {0, 1, 2}, raising=False)
+
+
 def test_available_cpus_reads_cgroup_v2_quota():
     with patch.object(
         Usage, "read", side_effect=reading({Usage.CGROUP_V2_QUOTA: "50000 100000"})
@@ -385,18 +391,18 @@ def test_available_cpus_reads_cgroup_v2_quota():
 
 
 @pytest.mark.parametrize("content", ["max 100000", "max"])
-def test_available_cpus_ignores_unlimited_v2_quota(content):
+def test_available_cpus_ignores_unlimited_v2_quota(content, three_processors):
     with patch.object(
         Usage, "read", side_effect=reading({Usage.CGROUP_V2_QUOTA: content})
     ):
-        assert Usage.available_cpus() == os.cpu_count()
+        assert Usage.available_cpus() == 3
 
 
-def test_available_cpus_ignores_a_non_positive_v2_quota():
+def test_available_cpus_ignores_a_non_positive_v2_quota(three_processors):
     with patch.object(
         Usage, "read", side_effect=reading({Usage.CGROUP_V2_QUOTA: "0 100000"})
     ):
-        assert Usage.available_cpus() == os.cpu_count()
+        assert Usage.available_cpus() == 3
 
 
 def test_available_cpus_reads_cgroup_v1_quota():
@@ -442,25 +448,29 @@ def test_cedar_shared_2x_entitlement_from_memory_fingerprint(monkeypatch):
         assert Usage.available_cpus() == 2.0
 
 
-def test_cedar_dedicated_fingerprint_falls_through_to_processor_count(monkeypatch):
+def test_cedar_dedicated_fingerprint_falls_through_to_processor_count(
+    monkeypatch, three_processors
+):
     monkeypatch.setenv("DYNO", "web.1")
     with patch.object(
         Usage, "read", side_effect=reading({Usage.CEDAR_MEMORY_LIMIT: "2684354560"})
     ):
-        assert Usage.available_cpus() == os.cpu_count()
+        assert Usage.available_cpus() == 3
 
 
-def test_entitlement_ignored_off_heroku():
+def test_entitlement_ignored_off_heroku(three_processors):
     with patch.object(
         Usage, "read", side_effect=reading({Usage.CEDAR_MEMORY_LIMIT: "536870912"})
     ):
-        assert Usage.available_cpus() == os.cpu_count()
+        assert Usage.available_cpus() == 3
 
 
-def test_heroku_entitlement_without_a_readable_memory_limit_falls_through(monkeypatch):
+def test_heroku_entitlement_without_a_readable_memory_limit_falls_through(
+    monkeypatch, three_processors
+):
     monkeypatch.setenv("DYNO", "web.1")
     with patch.object(Usage, "read", return_value=None):
-        assert Usage.available_cpus() == os.cpu_count()
+        assert Usage.available_cpus() == 3
 
 
 def test_cgroup_quota_wins_over_entitlement(monkeypatch):
@@ -480,31 +490,29 @@ def test_render_entitlement_from_render_cpu_count(monkeypatch):
         assert abs(Usage.available_cpus() - 0.5) < 0.0001
 
 
-def test_render_entitlement_ignored_off_render(monkeypatch):
+def test_render_entitlement_ignored_off_render(monkeypatch, three_processors):
     monkeypatch.setenv("RENDER_CPU_COUNT", "8")
     with patch.object(Usage, "read", side_effect=reading({})):
-        assert Usage.available_cpus() == os.cpu_count()
+        assert Usage.available_cpus() == 3
 
 
-def test_render_without_a_cpu_count_falls_through_to_processor_count(monkeypatch):
+def test_render_without_a_cpu_count_falls_through_to_processor_count(
+    monkeypatch, three_processors
+):
     monkeypatch.setenv("RENDER", "true")
     with patch.object(Usage, "read", side_effect=reading({})):
-        assert Usage.available_cpus() == os.cpu_count()
+        assert Usage.available_cpus() == 3
 
 
-def test_render_cpu_count_zero_or_non_numeric_falls_through(monkeypatch):
+def test_render_cpu_count_zero_or_non_numeric_falls_through(
+    monkeypatch, three_processors
+):
     monkeypatch.setenv("RENDER", "true")
     with patch.object(Usage, "read", side_effect=reading({})):
         monkeypatch.setenv("RENDER_CPU_COUNT", "0")
-        assert Usage.available_cpus() == os.cpu_count()
+        assert Usage.available_cpus() == 3
         monkeypatch.setenv("RENDER_CPU_COUNT", "nope")
-        assert Usage.available_cpus() == os.cpu_count()
-
-
-@pytest.fixture
-def three_processors(monkeypatch):
-    monkeypatch.setattr(os, "cpu_count", lambda: 3)
-    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: {0, 1, 2}, raising=False)
+        assert Usage.available_cpus() == 3
 
 
 @pytest.mark.parametrize("blank", [" ", "\t", " \n", ""])
@@ -605,16 +613,16 @@ def test_cgroup_v2_without_a_usage_usec_line_falls_through_to_v1():
         assert source == "cgroup_v1"
 
 
-def test_available_cpus_ignores_v1_unlimited_quota():
+def test_available_cpus_ignores_v1_unlimited_quota(three_processors):
     mapping = {Usage.CGROUP_V1_QUOTA: "-1", Usage.CGROUP_V1_PERIOD: "100000"}
     with patch.object(Usage, "read", side_effect=reading(mapping)):
-        assert Usage.available_cpus() == os.cpu_count()
+        assert Usage.available_cpus() == 3
 
 
-def test_available_cpus_ignores_a_non_positive_v1_quota():
+def test_available_cpus_ignores_a_non_positive_v1_quota(three_processors):
     mapping = {Usage.CGROUP_V1_QUOTA: "0", Usage.CGROUP_V1_PERIOD: "100000"}
     with patch.object(Usage, "read", side_effect=reading(mapping)):
-        assert Usage.available_cpus() == os.cpu_count()
+        assert Usage.available_cpus() == 3
 
 
 def test_stat_ticks_counts_the_time_of_children_the_process_waited_for():
@@ -719,25 +727,25 @@ def test_cgroup_v2_infinity_usage_falls_through():
         assert source == "cgroup_v1"
 
 
-def test_available_cpus_ignores_nan_v2_quota():
+def test_available_cpus_ignores_nan_v2_quota(three_processors):
     with patch.object(
         Usage, "read", side_effect=reading({Usage.CGROUP_V2_QUOTA: "NaN 100000"})
     ):
-        assert Usage.available_cpus() == os.cpu_count()
+        assert Usage.available_cpus() == 3
 
 
-def test_available_cpus_ignores_infinity_v2_quota():
+def test_available_cpus_ignores_infinity_v2_quota(three_processors):
     with patch.object(
         Usage, "read", side_effect=reading({Usage.CGROUP_V2_QUOTA: "Infinity 100000"})
     ):
-        assert Usage.available_cpus() == os.cpu_count()
+        assert Usage.available_cpus() == 3
 
 
-def test_available_cpus_falls_through_on_malformed_quota():
+def test_available_cpus_falls_through_on_malformed_quota(three_processors):
     with patch.object(
         Usage, "read", side_effect=reading({Usage.CGROUP_V2_QUOTA: "garbage 100000"})
     ):
-        assert Usage.available_cpus() == os.cpu_count()
+        assert Usage.available_cpus() == 3
 
 
 def test_available_cpus_is_none_when_every_source_fails():
