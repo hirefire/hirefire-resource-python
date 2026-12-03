@@ -219,6 +219,10 @@
             "kind": "attribute",
             "value": "''"
           },
+          "header": {
+            "kind": "method",
+            "signature": "(self, name: str) -> str"
+          },
           "integer": {
             "kind": "method",
             "signature": "(self, name: str) -> int | None"
@@ -399,6 +403,10 @@
       "Sampler": {
         "from": "collections.abc",
         "kind": "import"
+      },
+      "quote": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
       }
     }
   },
@@ -445,6 +453,10 @@
       "TYPE_CHECKING": {
         "kind": "constant",
         "value": "False"
+      },
+      "format_error": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
       },
       "safe_log": {
         "from": "hirefire_resource.log",
@@ -648,6 +660,10 @@
         "from": "hirefire_resource.log",
         "kind": "import"
       },
+      "quote": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      },
       "safe_log": {
         "from": "hirefire_resource.log",
         "kind": "import"
@@ -815,6 +831,10 @@
         "from": "contextlib",
         "kind": "import"
       },
+      "format_error": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      },
       "safe_log": {
         "from": "hirefire_resource.log",
         "kind": "import"
@@ -850,6 +870,10 @@
       "ONE_OFF_DYNOS": {
         "kind": "constant",
         "value": "('run', 'release')"
+      },
+      "env": {
+        "kind": "function",
+        "signature": "(name: str) -> str | None"
       },
       "explicit": {
         "kind": "function",
@@ -1001,6 +1025,10 @@
         "kind": "function",
         "signature": "(error: BaseException) -> str"
       },
+      "quote": {
+        "kind": "function",
+        "signature": "(value: object) -> str"
+      },
       "redact": {
         "kind": "function",
         "signature": "(text: str) -> str"
@@ -1108,6 +1136,10 @@
         "from": "datetime",
         "kind": "import"
       },
+      "env": {
+        "from": "hirefire_resource.identity",
+        "kind": "import"
+      },
       "format_error": {
         "from": "hirefire_resource.log",
         "kind": "import"
@@ -1151,6 +1183,10 @@
       "queues_required": {
         "kind": "function",
         "signature": "() -> bool"
+      },
+      "quote": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
       },
       "redact": {
         "from": "hirefire_resource.log",
@@ -1242,6 +1278,10 @@
         "kind": "function",
         "signature": "() -> object"
       },
+      "env": {
+        "from": "hirefire_resource.identity",
+        "kind": "import"
+      },
       "job_queue_latency": {
         "kind": "function",
         "signature": "(*queues: str, broker_url: str | None = None, broker: object | None = None, namespace: str | None = None) -> float"
@@ -1265,10 +1305,6 @@
       "plan_source": {
         "kind": "function",
         "signature": "(broker_url: str | None = None, broker: object | None = None, namespace: str | None = None) -> str"
-      },
-      "presence": {
-        "from": "hirefire_resource.identity",
-        "kind": "import"
       },
       "queues_required": {
         "kind": "function",
@@ -1340,6 +1376,10 @@
       },
       "datetime": {
         "from": "datetime",
+        "kind": "import"
+      },
+      "env": {
+        "from": "hirefire_resource.identity",
         "kind": "import"
       },
       "job_queue_latency": {
@@ -1713,6 +1753,10 @@
         "kind": "function",
         "signature": "(adapter: str) -> Any"
       },
+      "quote": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      },
       "reinit_macros_after_fork": {
         "kind": "function",
         "signature": "(logger: object) -> None"
@@ -1743,7 +1787,7 @@
           },
           "PROBLEMS": {
             "kind": "attribute",
-            "value": "{'unknown_strategy': 'Unknown plan strategy {strategy!r} for {name!r}. Entry skipped.', 'unknown_adapter': 'Unknown plan"
+            "value": "{'unknown_strategy': 'Unknown plan strategy {strategy} for {name}. Entry skipped.', 'unknown_adapter': 'Unknown plan ada"
           },
           "__init__": {
             "kind": "method",
@@ -1800,6 +1844,10 @@
         "value": "'jqs'"
       },
       "format_error": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      },
+      "quote": {
         "from": "hirefire_resource.log",
         "kind": "import"
       }
@@ -1929,6 +1977,10 @@
         "from": "__future__",
         "kind": "import"
       },
+      "quote": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      },
       "safe_log": {
         "from": "hirefire_resource.log",
         "kind": "import"
@@ -1944,6 +1996,10 @@
       "format_sample_value": {
         "kind": "function",
         "signature": "(value: object) -> str"
+      },
+      "quote": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
       }
     }
   },
@@ -2013,6 +2069,10 @@
       },
       "partial": {
         "from": "functools",
+        "kind": "import"
+      },
+      "quote": {
+        "from": "hirefire_resource.log",
         "kind": "import"
       },
       "safe_log": {

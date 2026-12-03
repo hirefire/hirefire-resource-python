@@ -46,6 +46,7 @@ hirefire_resource.client.RequestError  (import from hirefire_resource.errors)
 hirefire_resource.client.Response  class
 hirefire_resource.client.Response.__init__(self, status: int, headers: email.message.Message, body: str = '') -> None  method
 hirefire_resource.client.Response.body  attribute = ''
+hirefire_resource.client.Response.header(self, name: str) -> str  method
 hirefire_resource.client.Response.integer(self, name: str) -> int | None  method
 hirefire_resource.client.Response.ok(self) -> bool  method
 hirefire_resource.client.Response.too_large(self) -> bool  method
@@ -89,6 +90,7 @@ hirefire_resource.configuration.JobQueues  (import from hirefire_resource.source
 hirefire_resource.configuration.MissingSamplerError  (import from hirefire_resource.errors)
 hirefire_resource.configuration.Once  (import from hirefire_resource.once)
 hirefire_resource.configuration.Sampler  (import from collections.abc)
+hirefire_resource.configuration.quote  (import from hirefire_resource.log)
 hirefire_resource.dispatcher.Client  (import from hirefire_resource.client)
 hirefire_resource.dispatcher.Dispatcher  class
 hirefire_resource.dispatcher.Dispatcher.JOIN_TIMEOUT  attribute = 5
@@ -99,6 +101,7 @@ hirefire_resource.dispatcher.Dispatcher.start(self) -> bool  method
 hirefire_resource.dispatcher.Dispatcher.stop(self, flush: bool = True) -> bool  method
 hirefire_resource.dispatcher.Session  (import from hirefire_resource.dispatcher.session)
 hirefire_resource.dispatcher.TYPE_CHECKING = False  constant
+hirefire_resource.dispatcher.format_error  (import from hirefire_resource.log)
 hirefire_resource.dispatcher.safe_log  (import from hirefire_resource.log)
 hirefire_resource.dispatcher.payload.Any  (import from typing)
 hirefire_resource.dispatcher.payload.Buffer  (import from hirefire_resource.buffer)
@@ -147,6 +150,7 @@ hirefire_resource.dispatcher.session.Session.start(self) -> 'Session'  method
 hirefire_resource.dispatcher.session.TYPE_CHECKING = False  constant
 hirefire_resource.dispatcher.session.Trace = dict[str, typing.Any]  constant
 hirefire_resource.dispatcher.session.format_error  (import from hirefire_resource.log)
+hirefire_resource.dispatcher.session.quote  (import from hirefire_resource.log)
 hirefire_resource.dispatcher.session.safe_log  (import from hirefire_resource.log)
 hirefire_resource.dispatcher.session.verbose  (import from hirefire_resource.log)
 hirefire_resource.errors.__all__ = ['DuplicateDynoError', 'MissingQueueError', 'MissingSamplerError', 'RequestError', 'SampleIncompleteError', 'SampleNotReadyError']
@@ -179,6 +183,7 @@ hirefire_resource.hirefire.HireFire.reset(cls) -> None  classmethod
 hirefire_resource.hirefire.Iterator  (import from collections.abc)
 hirefire_resource.hirefire.Session  (import from hirefire_resource.dispatcher.session)
 hirefire_resource.hirefire.contextmanager  (import from contextlib)
+hirefire_resource.hirefire.format_error  (import from hirefire_resource.log)
 hirefire_resource.hirefire.safe_log  (import from hirefire_resource.log)
 hirefire_resource.host.Any  (import from typing)
 hirefire_resource.host.under_uwsgi() -> bool  function
@@ -186,6 +191,7 @@ hirefire_resource.host.uwsgi = None  constant
 hirefire_resource.host.uwsgi_parent() -> bool  function
 hirefire_resource.identity.MAX_NAME_BYTES = 128  constant
 hirefire_resource.identity.ONE_OFF_DYNOS = ('run', 'release')  constant
+hirefire_resource.identity.env(name: str) -> str | None  function
 hirefire_resource.identity.explicit() -> str | None  function
 hirefire_resource.identity.heroku_conflict() -> bool  function
 hirefire_resource.identity.heroku_dyno() -> str | None  function
@@ -221,6 +227,7 @@ hirefire_resource.lease.TYPE_CHECKING = False  constant
 hirefire_resource.lease.dataclass  (import from dataclasses)
 hirefire_resource.lease.presence  (import from hirefire_resource.identity)
 hirefire_resource.log.format_error(error: BaseException) -> str  function
+hirefire_resource.log.quote(value: object) -> str  function
 hirefire_resource.log.redact(text: str) -> str  function
 hirefire_resource.log.safe_log(logger: object, level: str, message: str) -> None  function
 hirefire_resource.log.verbose() -> bool  function
@@ -245,6 +252,7 @@ hirefire_resource.macro.celery.before_task_publish  (import from celery.utils.di
 hirefire_resource.macro.celery.cast  (import from typing)
 hirefire_resource.macro.celery.contextmanager  (import from contextlib)
 hirefire_resource.macro.celery.datetime  (import from datetime)
+hirefire_resource.macro.celery.env  (import from hirefire_resource.identity)
 hirefire_resource.macro.celery.format_error  (import from hirefire_resource.log)
 hirefire_resource.macro.celery.job_queue_latency(*queues: str, broker_url: str | None = None, celery_app: 'Celery | None' = None) -> float  function
 hirefire_resource.macro.celery.job_queue_size(*queues: str, broker_url: str | None = None, celery_app: 'Celery | None' = None, skip_working: bool = False) -> int  function
@@ -256,6 +264,7 @@ hirefire_resource.macro.celery.plan_connection_options() -> dict[str, typing.Any
 hirefire_resource.macro.celery.plan_options(strategy: object, options: object) -> dict[str, typing.Any]  function
 hirefire_resource.macro.celery.plan_source(broker_url: str | None = None, celery_app: 'Celery | None' = None) -> str  function
 hirefire_resource.macro.celery.queues_required() -> bool  function
+hirefire_resource.macro.celery.quote  (import from hirefire_resource.log)
 hirefire_resource.macro.celery.redact  (import from hirefire_resource.log)
 hirefire_resource.macro.celery.reinit_after_fork() -> None  function
 hirefire_resource.macro.celery.release  (import from hirefire_resource.plan.hooks)
@@ -276,13 +285,13 @@ hirefire_resource.macro.dramatiq.async_job_queue_latency(*queues: str, broker_ur
 hirefire_resource.macro.dramatiq.async_job_queue_size(*queues: str, broker_url: str | None = None, broker: object | None = None, namespace: str | None = None) -> int  async function
 hirefire_resource.macro.dramatiq.attach() -> None  function
 hirefire_resource.macro.dramatiq.before_sample_job_queues() -> object  function
+hirefire_resource.macro.dramatiq.env  (import from hirefire_resource.identity)
 hirefire_resource.macro.dramatiq.job_queue_latency(*queues: str, broker_url: str | None = None, broker: object | None = None, namespace: str | None = None) -> float  function
 hirefire_resource.macro.dramatiq.job_queue_size(*queues: str, broker_url: str | None = None, broker: object | None = None, namespace: str | None = None) -> int  function
 hirefire_resource.macro.dramatiq.normalize_queues  (import from hirefire_resource.utility)
 hirefire_resource.macro.dramatiq.plan_connection_options() -> dict[str, typing.Any]  function
 hirefire_resource.macro.dramatiq.plan_options  (import from hirefire_resource.plan.hooks)
 hirefire_resource.macro.dramatiq.plan_source(broker_url: str | None = None, broker: object | None = None, namespace: str | None = None) -> str  function
-hirefire_resource.macro.dramatiq.presence  (import from hirefire_resource.identity)
 hirefire_resource.macro.dramatiq.queues_required() -> bool  function
 hirefire_resource.macro.dramatiq.redact  (import from hirefire_resource.log)
 hirefire_resource.macro.dramatiq.redis_tls_options  (import from hirefire_resource.utility)
@@ -299,6 +308,7 @@ hirefire_resource.macro.rq.async_job_queue_working(*queues: str, redis_url: str 
 hirefire_resource.macro.rq.attach  (import from hirefire_resource.plan.hooks)
 hirefire_resource.macro.rq.before_sample_job_queues  (import from hirefire_resource.plan.hooks)
 hirefire_resource.macro.rq.datetime  (import from datetime)
+hirefire_resource.macro.rq.env  (import from hirefire_resource.identity)
 hirefire_resource.macro.rq.job_queue_latency(*queues: str, redis_url: str | None = None) -> float  function
 hirefire_resource.macro.rq.job_queue_size(*queues: str, redis_url: str | None = None, skip_working: bool = False) -> int  function
 hirefire_resource.macro.rq.job_queue_working(*queues: str, redis_url: str | None = None) -> int  function
@@ -380,13 +390,14 @@ hirefire_resource.plan.attach_macros(logger: object) -> None  function
 hirefire_resource.plan.contextmanager  (import from contextlib)
 hirefire_resource.plan.format_error  (import from hirefire_resource.log)
 hirefire_resource.plan.load_macro(adapter: str) -> Any  function
+hirefire_resource.plan.quote  (import from hirefire_resource.log)
 hirefire_resource.plan.reinit_macros_after_fork(logger: object) -> None  function
 hirefire_resource.plan.release_macros(logger: object) -> None  function
 hirefire_resource.plan.safe_log  (import from hirefire_resource.log)
 hirefire_resource.plan.entry.Any  (import from typing)
 hirefire_resource.plan.entry.Entry  class
 hirefire_resource.plan.entry.Entry.METHODS  attribute = {'jql': 'job_queue_latency', 'jqs': 'job_queue_size'}
-hirefire_resource.plan.entry.Entry.PROBLEMS  attribute = {'unknown_strategy': 'Unknown plan strategy {strategy!r} for {name!r}. Entry skipped.', 'unknown_adapter': 'Unknown plan
+hirefire_resource.plan.entry.Entry.PROBLEMS  attribute = {'unknown_strategy': 'Unknown plan strategy {strategy} for {name}. Entry skipped.', 'unknown_adapter': 'Unknown plan ada
 hirefire_resource.plan.entry.Entry.__init__(self, raw: dict[str, typing.Any]) -> None  method
 hirefire_resource.plan.entry.Entry.call(self) -> Any  method
 hirefire_resource.plan.entry.Entry.key(self) -> tuple[str, ...]  method
@@ -401,6 +412,7 @@ hirefire_resource.plan.entry.Entry.working(self) -> Any  method
 hirefire_resource.plan.entry.JQL = 'jql'  constant
 hirefire_resource.plan.entry.JQS = 'jqs'  constant
 hirefire_resource.plan.entry.format_error  (import from hirefire_resource.log)
+hirefire_resource.plan.entry.quote  (import from hirefire_resource.log)
 hirefire_resource.plan.hooks.Any  (import from typing)
 hirefire_resource.plan.hooks.after_sample_job_queues(token: object = None) -> None  function
 hirefire_resource.plan.hooks.attach() -> None  function
@@ -429,9 +441,11 @@ hirefire_resource.probe.Probe.start(cls) -> 'Probe'  classmethod
 hirefire_resource.probe.T = ~T  constant
 hirefire_resource.probe.TypeVar  (import from typing)
 hirefire_resource.probe.annotations  (import from __future__)
+hirefire_resource.probe.quote  (import from hirefire_resource.log)
 hirefire_resource.probe.safe_log  (import from hirefire_resource.log)
 hirefire_resource.sample.coerce_sample(value: object) -> int | float | None  function
 hirefire_resource.sample.format_sample_value(value: object) -> str  function
+hirefire_resource.sample.quote  (import from hirefire_resource.log)
 hirefire_resource.sampler.Any  (import from typing)
 hirefire_resource.sampler.Callable  (import from collections.abc)
 hirefire_resource.sampler.Entry  (import from hirefire_resource.plan.entry)
@@ -448,6 +462,7 @@ hirefire_resource.sampler.coerce_sample  (import from hirefire_resource.sample)
 hirefire_resource.sampler.format_error  (import from hirefire_resource.log)
 hirefire_resource.sampler.format_sample_value  (import from hirefire_resource.sample)
 hirefire_resource.sampler.partial  (import from functools)
+hirefire_resource.sampler.quote  (import from hirefire_resource.log)
 hirefire_resource.sampler.safe_log  (import from hirefire_resource.log)
 hirefire_resource.sampler.verbose  (import from hirefire_resource.log)
 hirefire_resource.source.cpu.Buffer  (import from hirefire_resource.buffer)
