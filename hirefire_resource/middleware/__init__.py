@@ -59,12 +59,8 @@ def calculate_request_queue_time(request_start: str) -> int | None:
     else:
         milliseconds = value / 1_000_000
 
-    request_queue_time = max(
-        int(time.time() * 1000) - int(round_half_up(milliseconds)), 0
-    )
-    if request_queue_time <= REQUEST_QUEUE_TIME_LIMIT:
-        return request_queue_time
-    return None
+    request_queue_time = int(time.time() * 1000) - int(round_half_up(milliseconds))
+    return min(max(request_queue_time, 0), REQUEST_QUEUE_TIME_LIMIT)
 
 
 def _parse_timestamp(request_start: str) -> float | None:

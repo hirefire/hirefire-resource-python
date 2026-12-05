@@ -226,9 +226,9 @@ def test_clamps_a_future_microsecond_start_to_zero():
         assert calculate_request_queue_time("1700000005000000") == 0
 
 
-def test_drops_an_over_the_limit_nanosecond_start():
+def test_counts_an_over_the_limit_nanosecond_start_as_the_limit():
     with patch("time.time", return_value=1_700_000_000):
-        assert calculate_request_queue_time("1699999000000000000") is None
+        assert calculate_request_queue_time("1699999000000000000") == 60_000
 
 
 def test_lower_guard_boundary_accepts_1e9_and_rejects_below():
@@ -237,10 +237,10 @@ def test_lower_guard_boundary_accepts_1e9_and_rejects_below():
         assert calculate_request_queue_time("999999999") is None
 
 
-def test_cap_boundary_keeps_exactly_the_limit_and_drops_one_over():
+def test_cap_boundary_keeps_exactly_the_limit_and_counts_one_over_as_the_limit():
     with patch("time.time", return_value=1_700_000_000):
         assert calculate_request_queue_time("1699999940000") == 60_000
-        assert calculate_request_queue_time("1699999939999") is None
+        assert calculate_request_queue_time("1699999939999") == 60_000
 
 
 def test_proxy_folded_request_start_uses_the_leading_timestamp():
@@ -407,9 +407,9 @@ def test_a_request_start_with_spaces_around_it_is_read(set_HIREFIRE_TOKEN, monke
 
 def test_a_start_at_the_edge_of_a_unit_is_read_in_the_smaller_unit():
     with patch("time.time", return_value=1_700_000_000):
-        assert calculate_request_queue_time("100000000000") is None
-        assert calculate_request_queue_time("100000000000000") is None
-        assert calculate_request_queue_time("100000000000000000") is None
+        assert calculate_request_queue_time("100000000000") == 60_000
+        assert calculate_request_queue_time("100000000000000") == 60_000
+        assert calculate_request_queue_time("100000000000000000") == 60_000
 
 
 def test_request_start_from_scope_reads_no_other_header():
