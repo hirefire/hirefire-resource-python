@@ -1,3 +1,4 @@
+import os
 import socket
 import threading
 import time
@@ -144,6 +145,44 @@ def test_owned_amqp_size_times_out_on_blackhole(monkeypatch):
     try:
         url = f"amqp://guest:guest@127.0.0.1:{port}//"
         _assert_sample_bounded(lambda: job_queue_size("default", broker_url=url))
+    finally:
+        _stop_blackhole(server, conns, stop)
+
+
+def test_owned_amqp_size_without_blocking_connection_times_out_on_blackhole(
+    monkeypatch,
+):
+    monkeypatch.setattr(dramatiq_macro, "_SAMPLE_AMQP_TIMEOUT", 0.3)
+    monkeypatch.delattr(dramatiq_macro.pika, "BlockingConnection")
+    server, conns, stop, port = _blackhole_port()
+    try:
+        url = f"amqp://guest:guest@127.0.0.1:{port}//"
+        started = time.monotonic()
+        with pytest.raises((pika.exceptions.AMQPConnectionError, TimeoutError)):
+            job_queue_size("default", broker_url=url)
+        assert time.monotonic() - started < 8
+    finally:
+        _stop_blackhole(server, conns, stop)
+
+
+def test_without_blocking_connection_the_next_host_of_a_list_is_tried(monkeypatch):
+    monkeypatch.setattr(dramatiq_macro, "_SAMPLE_AMQP_TIMEOUT", 0.3)
+    monkeypatch.delattr(dramatiq_macro.pika, "BlockingConnection")
+    server, conns, stop, port = _blackhole_port()
+    try:
+        hosts = [
+            pika.URLParameters(f"amqp://guest:guest@127.0.0.1:{port}//"),
+            pika.URLParameters(
+                f"amqp://guest:guest@127.0.0.1:{os.environ.get('RABBITMQ_PORT', '5672')}"
+            ),
+        ]
+        broker = type(
+            "RabbitmqBroker",
+            (),
+            {"__module__": "dramatiq.brokers.rabbitmq", "parameters": hosts},
+        )
+
+        assert job_queue_size("hf_no_such_queue_for_failover", broker=broker()) == 0
     finally:
         _stop_blackhole(server, conns, stop)
 

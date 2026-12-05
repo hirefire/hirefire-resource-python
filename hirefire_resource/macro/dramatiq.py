@@ -87,13 +87,16 @@ def attach() -> None:
 
 try:
     import pika
-    from pika.exceptions import AMQPChannelError
+    from pika.exceptions import AMQPChannelError, AMQPConnectionError
 
     PIKA_AVAILABLE = True
 except ImportError:
     pika = None
 
     class AMQPChannelError(Exception):  # type: ignore[no-redef]
+        pass
+
+    class AMQPConnectionError(Exception):  # type: ignore[no-redef]
         pass
 
     PIKA_AVAILABLE = False
@@ -363,11 +366,30 @@ def _redis_connection(
 def _rabbitmq_connection(parameters: Any) -> dict[str, Any]:
     return {
         "kind": "rabbitmq",
-        "connection": pika.BlockingConnection(parameters=parameters),
+        "connection": _open_pika(parameters),
         "owned": True,
         "client": None,
         "namespace": _DEFAULT_NAMESPACE,
     }
+
+
+def _open_pika(parameters: Any) -> Any:
+    if hasattr(pika, "BlockingConnection"):
+        return pika.BlockingConnection(parameters=parameters)
+    candidates = parameters if isinstance(parameters, (list, tuple)) else [parameters]
+    error: Exception | None = None
+    for candidate in candidates:
+        try:
+            return pika.Connection(candidate, timeout=_SAMPLE_AMQP_TIMEOUT)
+        except (AMQPConnectionError, OSError) as failure:
+            error = failure
+    raise error or AMQPConnectionError("no connection parameters")
+
+
+def _rpc() -> dict[str, float]:
+    if hasattr(pika, "BlockingConnection"):
+        return {}
+    return {"timeout": _SAMPLE_AMQP_TIMEOUT}
 
 
 def _sample_pika_parameters(
@@ -402,7 +424,7 @@ def _close_resolved(resolved: dict[str, Any]) -> None:
     if connection is not None:
         try:
             if connection.is_open:
-                connection.close()
+                connection.close(**_rpc())
         except Exception:
             pass
 
@@ -520,7 +542,7 @@ def _redis_dq_stats(
 
 
 def _rabbitmq_job_queue_size(connection: Any, queues: set[str]) -> int:
-    channel = connection.channel()
+    channel = connection.channel(**_rpc())
     total = 0
     for queue in queues:
         count, channel = _rabbitmq_ready_count(connection, channel, queue)
@@ -530,9 +552,9 @@ def _rabbitmq_job_queue_size(connection: Any, queues: set[str]) -> int:
 
 def _rabbitmq_ready_count(connection: Any, channel: Any, queue: str) -> tuple[int, Any]:
     if channel.is_closed:
-        channel = connection.channel()
+        channel = connection.channel(**_rpc())
     try:
-        result = channel.queue_declare(queue=queue, passive=True)
+        result = channel.queue_declare(queue=queue, passive=True, **_rpc())
         return int(result.method.message_count), channel
     except AMQPChannelError as error:
         if rabbitmq_queue_missing(error, queue):
@@ -541,7 +563,7 @@ def _rabbitmq_ready_count(connection: Any, channel: Any, queue: str) -> tuple[in
 
 
 def _rabbitmq_job_queue_latency(connection: Any, queues: set[str]) -> float:
-    channel = connection.channel()
+    channel = connection.channel(**_rpc())
     now_ms = _now_ms()
     max_lat = 0.0
     for queue in queues:
@@ -554,9 +576,9 @@ def _rabbitmq_queue_latency(
     connection: Any, channel: Any, queue: str, now_ms: int
 ) -> tuple[float, Any]:
     if channel.is_closed:
-        channel = connection.channel()
+        channel = connection.channel(**_rpc())
     try:
-        method, _properties, body = channel.basic_get(queue, auto_ack=False)
+        method, _properties, body = channel.basic_get(queue, auto_ack=False, **_rpc())
     except AMQPChannelError as error:
         if rabbitmq_queue_missing(error, queue):
             return 0.0, channel

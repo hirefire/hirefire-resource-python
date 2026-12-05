@@ -1663,6 +1663,48 @@ def test_rabbitmq_job_queue_size_main_ready_only():
         _rmq_cleanup(queue)
 
 
+def test_a_pika_without_blocking_connection_reads_rabbitmq_with_connection(
+    monkeypatch,
+):
+    queue = f"hf_dramatiq_conn_{uuid.uuid4().hex[:8]}"
+    _rmq_cleanup(queue)
+    try:
+        from dramatiq.brokers.rabbitmq import RabbitmqBroker
+
+        broker = RabbitmqBroker(url=amqp_url, confirm_delivery=True)
+        try:
+            broker.declare_queue(queue)
+            for _ in range(3):
+                broker.enqueue(
+                    Message(
+                        queue_name=queue,
+                        actor_name="do_work",
+                        args=(),
+                        kwargs={},
+                        options={},
+                    )
+                )
+            monkeypatch.delattr(dramatiq_macro.pika, "BlockingConnection")
+            threads = set(threading.enumerate())
+            try:
+                assert (
+                    job_queue_size(queue, "missing_no_such_q", broker_url=amqp_url) == 3
+                )
+                assert job_queue_latency(queue, broker_url=amqp_url) >= 0
+                assert job_queue_size(queue, broker_url=amqp_url) == 3
+            finally:
+                monkeypatch.undo()
+
+            deadline = time.monotonic() + 5
+            while set(threading.enumerate()) - threads and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert not set(threading.enumerate()) - threads
+        finally:
+            broker.close()
+    finally:
+        _rmq_cleanup(queue)
+
+
 def test_rabbitmq_job_queue_latency_head_age_and_requeue():
     queue = f"hf_dramatiq_lat_{uuid.uuid4().hex[:8]}"
     _rmq_cleanup(queue)
