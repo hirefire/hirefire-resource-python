@@ -265,16 +265,13 @@ def test_a_caller_app_keeps_the_replies_its_mailbox_holds():
     assert app.control.mailbox.unclaimed == {"ticket": ["late reply"]}
 
 
-def test_a_caller_app_keeps_the_replies_that_arrive_during_a_pass():
+def test_a_caller_app_forgets_the_late_replies_that_arrive_during_a_pass():
     control = FakeControl()
     control.reply = LateReplies(control)
 
     _inspect_held_tasks(FakeApp(control), None)
 
-    assert control.mailbox.unclaimed == {
-        "ticket": ["late reply"],
-        "of this pass": ["late reply"],
-    }
+    assert control.mailbox.unclaimed == {"ticket": ["late reply"]}
 
 
 def test_inspects_an_app_a_plan_follows_over_a_bounded_connection_of_its_own():

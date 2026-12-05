@@ -71,6 +71,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Celery job queue latency reads the age of a task published with `task_protocol = 1`. It read 0 for such a task.
 - A Celery macro call no longer replaces the current Celery app of the thread it runs on.
 - Celery `job_queue_size` no longer reads the scheduled tasks of every worker for each count, a reply of 52 MB for 100,000 scheduled tasks. A scheduled task counts from its time on, when its worker holds it as reserved.
+- Celery job queue latency reads past tasks whose ETA or countdown lies ahead, to the oldest task that is due: up to 1,000 tasks on Redis and 10 on RabbitMQ. It read 0 while due tasks waited behind such a task and no worker ran, so a manager on latency did not start one.
+- A `celery_app` passed to `job_queue_size` or `job_queue_working` no longer keeps in its mailbox the late replies of the workers to the count of the tasks they hold, which grew for the life of the process with workers that answered late.
 - Celery job queue latency on RabbitMQ no longer removes the oldest message of a quorum queue. Each sample returned that message with a reject, which RabbitMQ 4 counts toward the delivery limit of 20.
 - Celery job queue size and latency on Redis count the tasks sent with a priority. The Redis transport keeps such a task in a list of its own for each priority step, and 1.x read only the list named after the queue, so a backlog of them read as an empty queue.
 - Celery Redis latency skips corrupt JSON instead of raising, and Celery RabbitMQ latency reads 0 for a message whose `run_at` header cannot be parsed, where 1.x failed the sample.

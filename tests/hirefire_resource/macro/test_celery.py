@@ -853,8 +853,8 @@ def test_job_queue_latency_redis_accepts_str_payload():
     )
 
     class FakeClient:
-        def lindex(self, queue, index):
-            return payload
+        def lrange(self, queue, start, end):
+            return [payload][start : end + 1 or None]
 
     class FakeChannel:
         client = FakeClient()
@@ -864,8 +864,8 @@ def test_job_queue_latency_redis_accepts_str_payload():
 
 def test_job_queue_latency_redis_skips_corrupt_payload():
     class FakeClient:
-        def lindex(self, queue, index):
-            return "not-json"
+        def lrange(self, queue, start, end):
+            return ["not-json"][start : end + 1 or None]
 
     class FakeChannel:
         client = FakeClient()
@@ -889,8 +889,10 @@ def test_queue_arguments_are_read_for_the_sampled_queues_only():
 
 def test_a_redis_task_that_no_client_stamped_reads_as_no_latency():
     class FakeClient:
-        def lindex(self, queue, index):
-            return '{"headers": {"task": "app.work"}, "body": ""}'
+        def lrange(self, queue, start, end):
+            return ['{"headers": {"task": "app.work"}, "body": ""}'][
+                start : end + 1 or None
+            ]
 
     class FakeChannel:
         client = FakeClient()
@@ -930,8 +932,8 @@ def test_job_queue_latency_redis_corrupt_queue_does_not_hide_sibling():
     payload = '{"headers": {"run_at": "' + run_at + '"}}'
 
     class FakeClient:
-        def lindex(self, queue, index):
-            return "not-json" if queue == "bad" else payload
+        def lrange(self, queue, start, end):
+            return ["not-json" if queue == "bad" else payload][start : end + 1 or None]
 
     class FakeChannel:
         client = FakeClient()
@@ -984,8 +986,8 @@ def test_job_queue_latency_rabbitmq_requeues_after_parse_error():
 
 def test_job_queue_latency_redis_empty_queue_is_float_zero():
     class FakeClient:
-        def lindex(self, queue, index):
-            return None
+        def lrange(self, queue, start, end):
+            return []
 
     class FakeChannel:
         client = FakeClient()
@@ -1000,8 +1002,8 @@ def test_job_queue_latency_redis_future_run_at_is_float_zero():
     payload = '{"headers": {"run_at": "' + run_at + '"}}'
 
     class FakeClient:
-        def lindex(self, queue, index):
-            return payload
+        def lrange(self, queue, start, end):
+            return [payload][start : end + 1 or None]
 
     class FakeChannel:
         client = FakeClient()
@@ -1009,6 +1011,108 @@ def test_job_queue_latency_redis_future_run_at_is_float_zero():
     latency = _redis_list_latency(FakeChannel(), "celery")
     _assert_float_seconds(latency)
     assert latency == 0
+
+
+class _RedisList:
+    def __init__(self, items):
+        self.items = items
+        self.reads = []
+
+    def lrange(self, queue, start, end):
+        self.reads.append((start, end))
+        return self.items[start : end + 1 or None]
+
+
+def _stamped(seconds):
+    run_at = (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat()
+    return '{"headers": {"run_at": "' + run_at + '"}}'
+
+
+def test_the_redis_latency_reads_past_the_tasks_that_are_not_due(monkeypatch):
+    monkeypatch.setattr(celery_macro, "_DUE_SCAN_CHUNK", 3)
+    since = datetime.now(timezone.utc)
+    client = _RedisList([_stamped(-9)] + [_stamped(3600)] * 5)
+
+    latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
+
+    _assert_latency(latency, 9, since)
+    assert client.reads == [(-1, -1), (-4, -2), (-7, -5)]
+
+
+def test_the_redis_latency_reads_a_due_head_alone():
+    since = datetime.now(timezone.utc)
+    client = _RedisList([_stamped(3600), _stamped(-4)])
+
+    latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
+
+    _assert_latency(latency, 4, since)
+    assert client.reads == [(-1, -1)]
+
+
+def test_the_redis_latency_reads_no_further_than_its_limit(monkeypatch):
+    monkeypatch.setattr(celery_macro, "_DUE_SCAN_CHUNK", 3)
+    monkeypatch.setattr(celery_macro, "_DUE_SCAN_LIMIT", 4)
+    client = _RedisList([_stamped(-9)] + [_stamped(3600)] * 4)
+
+    latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
+
+    _assert_float_seconds(latency)
+    assert latency == 0
+    assert client.reads == [(-1, -1), (-4, -2)]
+
+
+class _RabbitQueue:
+    def __init__(self, *run_ats):
+        self.messages = [
+            SimpleNamespace(
+                headers={"run_at": run_at.isoformat()}, delivery_tag=tag + 1
+            )
+            for tag, run_at in enumerate(run_ats)
+        ]
+        self.returned = []
+
+    def basic_get(self, queue):
+        return self.messages.pop(0) if self.messages else None
+
+    def send_method(self, method, format, arguments):
+        self.returned.append(arguments[0])
+
+
+def test_the_rabbitmq_latency_peeks_past_the_tasks_that_are_not_due_and_returns_them():
+    now = datetime.now(timezone.utc)
+    later = now + timedelta(hours=1)
+    channel = _RabbitQueue(later, later, now - timedelta(seconds=7), now)
+
+    latency = _job_queue_latency_rabbitmq(channel, "celery")
+
+    _assert_latency(latency, 7, now)
+    assert channel.returned == [1, 2, 3]
+
+
+def test_the_rabbitmq_latency_peeks_no_further_than_its_limit(monkeypatch):
+    monkeypatch.setattr(celery_macro, "_DUE_PEEK_LIMIT", 2)
+    now = datetime.now(timezone.utc)
+    later = now + timedelta(hours=1)
+    channel = _RabbitQueue(later, later, now - timedelta(seconds=7))
+
+    latency = _job_queue_latency_rabbitmq(channel, "celery")
+
+    _assert_float_seconds(latency)
+    assert latency == 0
+    assert channel.returned == [1, 2]
+
+
+def test_a_due_task_behind_a_task_with_a_future_eta_has_its_latency(celery_app):
+    broker_url = celery_app.conf.broker_url
+    sent_at = datetime.now(timezone.utc)
+    celery_app.send_task("test_task", queue="celery", eta=sent_at + timedelta(hours=1))
+    celery_app.send_task(
+        "test_task", queue="celery", eta=sent_at - timedelta(seconds=6)
+    )
+
+    _assert_latency(job_queue_latency("celery", broker_url=broker_url), 6, sent_at)
+    _assert_latency(job_queue_latency("celery", broker_url=broker_url), 6, sent_at)
+    _assert_size(2, "celery", broker_url=broker_url, skip_working=True)
 
 
 def test_job_queue_latency_rabbitmq_empty_queue_is_float_zero():
@@ -1134,6 +1238,7 @@ def _held_tasks_control():
         def __init__(self):
             self.inspect_calls = 0
             self.error = None
+            self.mailbox = SimpleNamespace(unclaimed={})
 
         def inspect(self, *args, **kwargs):
             self.inspect_calls += 1
@@ -1863,7 +1968,9 @@ def test_a_reply_that_is_not_a_list_does_not_hide_the_tasks_of_the_next_worker(
         def reserved(self):
             return None
 
-    control = SimpleNamespace(inspect=lambda **options: Inspect())
+    control = SimpleNamespace(
+        inspect=lambda **options: Inspect(), mailbox=SimpleNamespace(unclaimed={})
+    )
     monkeypatch.setattr(celery_app, "control", control)
 
     assert celery_macro._inspect_held_tasks(celery_app, None) == {"celery": 1}
@@ -1892,7 +1999,9 @@ def test_a_task_sent_through_native_delayed_delivery_counts_under_its_queue(
         def reserved(self):
             return None
 
-    control = SimpleNamespace(inspect=lambda **options: Inspect())
+    control = SimpleNamespace(
+        inspect=lambda **options: Inspect(), mailbox=SimpleNamespace(unclaimed={})
+    )
     monkeypatch.setattr(celery_app, "control", control)
 
     assert celery_macro._inspect_held_tasks(celery_app, None) == {

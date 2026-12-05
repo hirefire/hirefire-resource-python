@@ -272,10 +272,10 @@ def test_the_key_of_the_oldest_task_has_the_prefix_that_the_client_does_not_add(
         return SimpleNamespace(client=client, **attributes)
 
     with_prefix = {"global_keyprefix": "app:"}
-    assert celery_macro._lindex_key(channel("LLEN", **with_prefix), "q") == "app:q"
-    assert celery_macro._lindex_key(channel("LINDEX", **with_prefix), "q") == "q"
-    assert celery_macro._lindex_key(channel("LLEN"), "q") == "q"
-    assert celery_macro._lindex_key(SimpleNamespace(client=object()), "q") == "q"
+    assert celery_macro._list_key(channel("LLEN", **with_prefix), "q") == "app:q"
+    assert celery_macro._list_key(channel("LRANGE", **with_prefix), "q") == "q"
+    assert celery_macro._list_key(channel("LLEN"), "q") == "q"
+    assert celery_macro._list_key(SimpleNamespace(client=object()), "q") == "q"
 
 
 def test_a_celery_app_with_a_key_prefix_is_read_under_its_prefix(prefix):

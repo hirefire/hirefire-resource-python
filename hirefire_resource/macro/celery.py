@@ -52,6 +52,9 @@ _held_tasks_lock = threading.Lock()
 _held_tasks: dict[object, "_HeldTasks"] = {}
 _owned_apps: "weakref.WeakSet[Celery]" = weakref.WeakSet()
 _followed_apps: "weakref.WeakSet[Any]" = weakref.WeakSet()
+_DUE_SCAN_LIMIT = 1000
+_DUE_SCAN_CHUNK = 100
+_DUE_PEEK_LIMIT = 10
 
 
 def plan_options(strategy: object, options: object) -> dict[str, Any]:
@@ -295,8 +298,8 @@ def run_at_header_signal(
     headers["run_at"] = eta or datetime.now(timezone.utc).isoformat()
 
 
-def _lindex_key(channel: Any, queue: str) -> str:
-    if "LINDEX" in getattr(channel.client, "PREFIXED_SIMPLE_COMMANDS", ()):
+def _list_key(channel: Any, queue: str) -> str:
+    if "LRANGE" in getattr(channel.client, "PREFIXED_SIMPLE_COMMANDS", ()):
         return queue
     return f"{getattr(channel, 'global_keyprefix', '')}{queue}"
 
@@ -309,23 +312,39 @@ def _job_queue_latency_redis(channel: Any, queue: str) -> float:
 
 
 def _redis_list_latency(channel: Any, key: str) -> float:
-    oldest_job = channel.client.lindex(_lindex_key(channel, key), -1)
+    name = _list_key(channel, key)
+    now = time.time()
+    seen, size = 0, 1
+    while seen < _DUE_SCAN_LIMIT:
+        chunk = channel.client.lrange(name, -(seen + size), -(seen + 1))
+        for raw in reversed(chunk):
+            latency = _due_latency(_redis_run_at(raw), now)
+            if latency is not None:
+                return latency
+        if len(chunk) < size:
+            break
+        seen += size
+        size = _DUE_SCAN_CHUNK
+    return 0.0
 
-    if not oldest_job:
-        return 0.0
 
+def _redis_run_at(raw: bytes | str) -> Any:
     try:
-        oldest_job = json.loads(_as_str(oldest_job))
-        run_at = oldest_job.get("headers", {}).get("run_at")
+        return json.loads(_as_str(raw)).get("headers", {}).get("run_at")
+    except Exception:
+        return None
 
-        if run_at:
-            run_at_time = parse(run_at)
-            latency = time.time() - run_at_time.timestamp()
-            return max(0.0, latency)
+
+def _due_latency(run_at: Any, now: float) -> float | None:
+    if not run_at:
+        return 0.0
+    try:
+        at = parse(run_at).timestamp()
     except Exception:
         return 0.0
-
-    return 0.0
+    if at > now:
+        return None
+    return now - at
 
 
 def _as_str(value: bytes | str) -> str:
@@ -358,29 +377,33 @@ def _resolve_broker_url(broker_url: str | None) -> str:
 
 
 def _job_queue_latency_rabbitmq(channel: Any, queue: str) -> float:
+    tags: list[int] = []
     try:
-        message = channel.basic_get(queue)
-
-        if message is None:
-            return 0.0
-
-        try:
-            run_at = message.headers.get("run_at")
-
-            if run_at:
-                run_at_time = parse(run_at)
-                latency = time.time() - run_at_time.timestamp()
-                return max(0.0, latency)
-
-            return 0.0
-        except Exception:
-            return 0.0
-        finally:
-            _return_to_queue(channel, message.delivery_tag)
+        latency = _rabbitmq_due_latency(channel, queue, tags)
     except ChannelError as error:
         if rabbitmq_queue_missing(error, queue):
             return 0.0
         raise
+    for tag in tags:
+        _return_to_queue(channel, tag)
+    return latency
+
+
+def _rabbitmq_due_latency(channel: Any, queue: str, tags: list[int]) -> float:
+    now = time.time()
+    for _ in range(_DUE_PEEK_LIMIT):
+        message = channel.basic_get(queue)
+        if message is None:
+            return 0.0
+        tags.append(message.delivery_tag)
+        try:
+            run_at = message.headers.get("run_at")
+        except Exception:
+            run_at = None
+        latency = _due_latency(run_at, now)
+        if latency is not None:
+            return latency
+    return 0.0
 
 
 def _return_to_queue(channel: Any, delivery_tag: int) -> None:
@@ -490,8 +513,8 @@ def _held_task_count(app: Any, url: str | None, queues: set[str]) -> int:
 
 
 def _inspect_held_tasks(app: Any, url: str | None) -> dict[str, int]:
-    followed = url is None and app in _followed_apps
-    earlier = set(app.control.mailbox.unclaimed) if followed else set()
+    owned = url is not None
+    earlier = set() if owned else set(app.control.mailbox.unclaimed)
     with _connection(app, url) as connection:
         budgeted = _BudgetedConnection(connection)
         inspect = app.control.inspect(
@@ -503,10 +526,10 @@ def _inspect_held_tasks(app: Any, url: str | None) -> dict[str, int]:
                 for call in (inspect.active, inspect.reserved)
             ]
         finally:
-            if url is not None:
-                app.control.mailbox.unclaimed.clear()
-            elif followed:
-                unclaimed = app.control.mailbox.unclaimed
+            unclaimed = app.control.mailbox.unclaimed
+            if owned:
+                unclaimed.clear()
+            else:
                 for ticket in set(unclaimed) - earlier:
                     unclaimed.pop(ticket, None)
 
