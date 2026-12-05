@@ -9,7 +9,7 @@ class JobQueue:
         self.name = str(name)
         self._sampler = sampler
 
-    def sample(self) -> float:
+    def sample(self) -> float | str:
         value = self._sampler()
         if isinstance(value, Coroutine):
             return asyncio.run(value)

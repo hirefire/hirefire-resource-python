@@ -35,7 +35,6 @@ def test_a_number_of_zero_or_more_is_a_sample_of_the_type_the_wire_takes(
         True,
         False,
         None,
-        "3",
         b"3",
         [1],
         -1,
@@ -53,6 +52,54 @@ def test_a_number_of_zero_or_more_is_a_sample_of_the_type_the_wire_takes(
 )
 def test_a_value_that_is_not_a_finite_number_of_zero_or_more_is_no_sample(value):
     assert coerce_sample(value) is None
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("0", 0),
+        (" 42\n", 42),
+        ("\t7\r\n", 7),
+        ("007", 7),
+        ("010", 10),
+        ("1.123", 1.123),
+        ("1.50", 1.5),
+        ("5.0", 5.0),
+        ("1" + "0" * 400, 10**400),
+    ],
+)
+def test_a_string_that_is_a_plain_decimal_number_is_that_number(text, expected):
+    sample = coerce_sample(text)
+
+    assert sample == expected
+    assert type(sample) is type(expected)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        " ",
+        "-1",
+        "+5",
+        ".5",
+        "5.",
+        "1e3",
+        "0x10",
+        "1_000",
+        "NaN",
+        "Infinity",
+        "inf",
+        "5 jobs",
+        "1 2",
+        "\u0663",
+        "\u00a05",
+        "1" + "0" * 400 + ".5",
+        "1" * 5000,
+    ],
+)
+def test_a_string_that_is_not_a_plain_decimal_number_is_no_sample(text):
+    assert coerce_sample(text) is None
 
 
 def test_a_rejected_value_is_named_with_its_type():

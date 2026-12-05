@@ -172,7 +172,8 @@ def test_a_sampler_that_is_not_ready_is_dropped_without_a_line(config, sampler, 
         (float("inf"), 'float("inf")'),
         (-1, 'int("-1")'),
         (None, 'NoneType("None")'),
-        ("7", 'str("7")'),
+        ("7 jobs", 'str("7 jobs")'),
+        ("1e3", 'str("1e3")'),
         (True, 'bool("True")'),
         ([1], 'list("[1]")'),
         (Decimal("-1"), 'Decimal("-1")'),
@@ -218,6 +219,22 @@ def test_a_decimal_or_a_fraction_is_recorded_as_a_float(
 
     (sample,) = sampled(config)["worker"]["jql"]
     assert (type(sample), sample) == (float, recorded)
+    assert messages(caplog) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "recorded"),
+    [("0", 0), (" 42\n", 42), ("007", 7), ("1.123", 1.123), ("5.0", 5.0)],
+)
+def test_a_string_that_is_a_plain_decimal_number_is_recorded_as_that_number(
+    config, sampler, caplog, text, recorded
+):
+    config.dyno("worker", lambda: text)
+
+    sampler.round([LOCAL], always)
+
+    (sample,) = sampled(config)["worker"]["jql"]
+    assert (type(sample), sample) == (type(recorded), recorded)
     assert messages(caplog) == []
 
 
