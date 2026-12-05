@@ -71,6 +71,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A Celery macro call no longer replaces the current Celery app of the thread it runs on.
 - Celery `job_queue_size` no longer reads the scheduled tasks of every worker for each count, a reply of 52 MB for 100,000 scheduled tasks. A scheduled task counts from its time on, when its worker holds it as reserved.
 - Celery job queue latency on RabbitMQ no longer removes the oldest message of a quorum queue. Each sample returned that message with a reject, which RabbitMQ 4 counts toward the delivery limit of 20.
+- Celery job queue size and latency on Redis count the tasks sent with a priority. The Redis transport keeps such a task in a list of its own for each priority step, and 1.x read only the list named after the queue, so a backlog of them read as an empty queue.
 - Celery Redis latency skips corrupt JSON instead of raising, and Celery RabbitMQ latency reads 0 for a message whose `run_at` header cannot be parsed, where 1.x failed the sample.
 - On Heroku, RQ samples read a `rediss://` URL without verifying the certificate, which Heroku Key-Value Store signs itself. 1.x failed with a certificate error unless the URL carried `ssl_cert_reqs=none`. A URL that sets `ssl_cert_reqs` is followed.
 - RQ job queue latency skips an unreadable job timestamp instead of failing the whole sample.

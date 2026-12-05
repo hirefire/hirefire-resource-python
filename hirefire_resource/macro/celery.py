@@ -302,7 +302,14 @@ def _lindex_key(channel: Any, queue: str) -> str:
 
 
 def _job_queue_latency_redis(channel: Any, queue: str) -> float:
-    oldest_job = channel.client.lindex(_lindex_key(channel, queue), -1)
+    return max(
+        _redis_list_latency(channel, channel._q_for_pri(queue, priority))
+        for priority in channel.priority_steps
+    )
+
+
+def _redis_list_latency(channel: Any, key: str) -> float:
+    oldest_job = channel.client.lindex(_lindex_key(channel, key), -1)
 
     if not oldest_job:
         return 0.0
@@ -398,7 +405,7 @@ def _job_queue_size_broker(
 
 
 def _job_queue_size_redis(channel: Any, queue: str) -> int:
-    return channel.client.llen(queue)
+    return channel._size(queue)
 
 
 def _job_queue_size_rabbitmq(channel: Any, queue: str, arguments: Any = None) -> int:

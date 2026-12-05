@@ -294,6 +294,18 @@ def test_a_celery_app_with_a_key_prefix_is_read_under_its_prefix(prefix):
     assert celery_macro.job_queue_latency(queue, broker_url=redis_url) == 0
 
 
+def test_a_priority_list_of_an_app_with_a_key_prefix_is_read_under_its_prefix(prefix):
+    queue = f"queue-{uuid.uuid4().hex}"
+    app = Celery("prefixed", broker=redis_url, set_as_current=False)
+    app.conf.broker_pool_limit = None
+    app.conf.broker_transport_options = {"global_keyprefix": prefix}
+    eta = datetime.now(timezone.utc) - timedelta(seconds=30)
+    app.send_task("test_task", queue=queue, priority=6, eta=eta)
+
+    assert celery_macro.job_queue_size(queue, celery_app=app, skip_working=True) == 1
+    assert 29 <= celery_macro.job_queue_latency(queue, celery_app=app) <= 60
+
+
 FOLLOW_THE_APP_OF_THE_PROCESS = """
 import json
 import sys

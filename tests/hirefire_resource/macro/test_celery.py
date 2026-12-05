@@ -26,8 +26,8 @@ from hirefire_resource.macro import celery as celery_macro
 from hirefire_resource.macro.celery import (
     ChannelError,
     _job_queue_latency_rabbitmq,
-    _job_queue_latency_redis,
     _job_queue_size_rabbitmq,
+    _redis_list_latency,
     _resolve_broker_url,
     async_job_queue_latency,
     async_job_queue_size,
@@ -759,6 +759,37 @@ async def test_async_job_queue_size_raises_error_when_both_broker_url_and_celery
     assert "Cannot specify both" in str(exc_info.value)
 
 
+def test_tasks_sent_with_a_priority_count_in_the_size_and_the_latency(celery_app):
+    broker_url = celery_app.conf.broker_url
+    sent_at = datetime.now(timezone.utc)
+    celery_app.send_task(
+        "test_task", queue="celery", priority=3, eta=sent_at - timedelta(seconds=8)
+    )
+    celery_app.send_task(
+        "test_task", queue="celery", eta=sent_at - timedelta(seconds=2)
+    )
+    celery_app.send_task(
+        "test_task", queue="celery", priority=9, eta=sent_at - timedelta(seconds=5)
+    )
+
+    _assert_size(3, "celery", broker_url=broker_url, skip_working=True)
+    _assert_latency(job_queue_latency("celery", broker_url=broker_url), 8, sent_at)
+
+
+def test_redis_reads_the_priority_steps_of_the_app_it_samples(celery_app):
+    if not celery_app.conf.broker_url.startswith("redis://"):
+        pytest.skip("Priority steps are a setting of the Redis transport")
+    app = _celery(redis_url)
+    app.conf.broker_transport_options = {"priority_steps": list(range(10))}
+    sent_at = datetime.now(timezone.utc)
+    app.send_task(
+        "test_task", queue="celery", priority=4, eta=sent_at - timedelta(seconds=6)
+    )
+
+    _assert_size(1, "celery", celery_app=app, skip_working=True)
+    _assert_latency(job_queue_latency("celery", celery_app=app), 6, sent_at)
+
+
 def test_job_queue_size_with_mismatched_priority_arguments(celery_app):
     broker_url = celery_app.conf.broker_url
 
@@ -827,7 +858,7 @@ def test_job_queue_latency_redis_accepts_str_payload():
     class FakeChannel:
         client = FakeClient()
 
-    _assert_latency(_job_queue_latency_redis(FakeChannel(), "celery"), 5, now)
+    _assert_latency(_redis_list_latency(FakeChannel(), "celery"), 5, now)
 
 
 def test_job_queue_latency_redis_skips_corrupt_payload():
@@ -838,7 +869,7 @@ def test_job_queue_latency_redis_skips_corrupt_payload():
     class FakeChannel:
         client = FakeClient()
 
-    latency = _job_queue_latency_redis(FakeChannel(), "celery")
+    latency = _redis_list_latency(FakeChannel(), "celery")
     _assert_float_seconds(latency)
     assert latency == 0
 
@@ -863,7 +894,7 @@ def test_a_redis_task_that_no_client_stamped_reads_as_no_latency():
     class FakeChannel:
         client = FakeClient()
 
-    latency = _job_queue_latency_redis(FakeChannel(), "celery")
+    latency = _redis_list_latency(FakeChannel(), "celery")
 
     _assert_float_seconds(latency)
     assert latency == 0
@@ -905,8 +936,8 @@ def test_job_queue_latency_redis_corrupt_queue_does_not_hide_sibling():
         client = FakeClient()
 
     channel = FakeChannel()
-    bad = _job_queue_latency_redis(channel, "bad")
-    good = _job_queue_latency_redis(channel, "good")
+    bad = _redis_list_latency(channel, "bad")
+    good = _redis_list_latency(channel, "good")
     _assert_float_seconds(bad)
     assert bad == 0
     _assert_latency(good, 8, now)
@@ -958,7 +989,7 @@ def test_job_queue_latency_redis_empty_queue_is_float_zero():
     class FakeChannel:
         client = FakeClient()
 
-    latency = _job_queue_latency_redis(FakeChannel(), "celery")
+    latency = _redis_list_latency(FakeChannel(), "celery")
     _assert_float_seconds(latency)
     assert latency == 0
 
@@ -974,7 +1005,7 @@ def test_job_queue_latency_redis_future_run_at_is_float_zero():
     class FakeChannel:
         client = FakeClient()
 
-    latency = _job_queue_latency_redis(FakeChannel(), "celery")
+    latency = _redis_list_latency(FakeChannel(), "celery")
     _assert_float_seconds(latency)
     assert latency == 0
 
