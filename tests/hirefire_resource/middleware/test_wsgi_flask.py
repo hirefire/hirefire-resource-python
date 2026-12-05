@@ -10,6 +10,7 @@ from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.middleware.wsgi.flask import HireFireMiddleware
 from tests.helpers import (  # noqa: F401
     STARTING,
+    at,
     boot_in_a_new_process,
     set_HIREFIRE_TOKEN,
 )
@@ -22,6 +23,11 @@ app.config["TESTING"] = True
 @app.route("/boom")
 def boom():
     raise RuntimeError("boom from the app")
+
+
+@app.route("/open")
+def open_until():
+    return repr(HireFire.configuration.requests.open_until())
 
 
 @app.route("/<path:path>")
@@ -151,3 +157,33 @@ def test_under_a_flask_app_with_the_logging_configuration_of_its_documentation_t
 
     assert f"host INFO {STARTING}" in result.stderr.splitlines()
     assert "HireFire" not in result.stdout
+
+
+def test_a_request_holds_its_slot_while_the_app_runs_it(client):
+    with freeze_time(at(1000)):
+        response = client.get("/open")
+
+    assert response.data.decode("utf-8") == "1000"
+    assert HireFire.configuration.requests.open_until() is None
+
+
+def test_a_request_whose_app_raises_frees_its_slot():
+    def raising(environ, start_response):
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        HireFireMiddleware(raising)({"wsgi.multithread": False}, None)
+
+    assert HireFire.configuration.requests.open_until() is None
+
+
+def test_a_request_of_a_threaded_server_never_holds_its_process():
+    seen = []
+
+    def app(environ, start_response):
+        seen.append(HireFire.configuration.requests.open_until())
+        return [b"ok"]
+
+    HireFireMiddleware(app)({"wsgi.multithread": True}, None)
+
+    assert seen == [None]

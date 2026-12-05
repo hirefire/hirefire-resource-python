@@ -11,6 +11,7 @@ from hirefire_resource import HireFire
 from hirefire_resource.dispatcher import Dispatcher
 from tests.helpers import (  # noqa: F401
     STARTING,
+    at,
     boot_in_a_new_process,
     set_HIREFIRE_TOKEN,
 )
@@ -20,7 +21,19 @@ def catch_all(request):
     return HttpResponse("DEFAULT")
 
 
-urlpatterns = [re_path(r"^.*$", catch_all)]
+def open_until(request):
+    return HttpResponse(repr(HireFire.configuration.requests.open_until()))
+
+
+def boom(request):
+    raise RuntimeError("boom")
+
+
+urlpatterns = [
+    re_path(r"^open$", open_until),
+    re_path(r"^boom$", boom),
+    re_path(r"^.*$", catch_all),
+]
 
 
 @pytest.fixture(autouse=True)
@@ -128,3 +141,24 @@ def test_under_a_django_with_a_root_handler_the_lines_take_its_format():
 
     assert f"host INFO {STARTING}" in result.stderr.splitlines()
     assert "HireFire" not in result.stdout
+
+
+def test_a_request_holds_its_slot_while_the_view_runs_it(client):
+    with freeze_time(at(1000)):
+        response = client.get("/open")
+
+    assert response.content.decode("utf-8") == "1000"
+    assert HireFire.configuration.requests.open_until() is None
+
+
+def test_a_request_whose_view_raises_frees_its_slot():
+    with pytest.raises(RuntimeError):
+        Client(raise_request_exception=True).get("/boom")
+
+    assert HireFire.configuration.requests.open_until() is None
+
+
+def test_a_request_of_a_threaded_server_never_holds_its_process(client):
+    response = client.get("/open", **{"wsgi.multithread": True})
+
+    assert response.content.decode("utf-8") == "None"

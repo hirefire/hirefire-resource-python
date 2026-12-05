@@ -9,9 +9,16 @@ def left_out(name, strategy):
     pytest.fail(f"{strategy} of {name} was left out")
 
 
-def build(data, liveness=None, since=None, trace=None, omitted=left_out):
+def build(
+    data, liveness=None, since=None, trace=None, omitted=left_out, open_until=None
+):
     return payload.build(
-        data, liveness=liveness, since=since, trace=trace, omitted=omitted
+        data,
+        liveness=liveness,
+        since=since,
+        trace=trace,
+        omitted=omitted,
+        open_until=open_until,
     )
 
 
@@ -77,6 +84,40 @@ def test_liveness_reaches_back_no_further_than_the_backfill_limit():
     seconds = [int(second) for second in entries[0]["metrics"]["rqt"]]
     assert seconds == list(range(2000 - limit, 2001))
     assert watermark == 2000
+
+
+def test_liveness_claims_no_second_after_the_last_one_the_process_was_open():
+    with freeze_time(at(1010)):
+        entries, watermark = build(
+            {"web": {"rqt": {1002: rqt(5.0, 1)}}},
+            liveness="web",
+            since=1000,
+            open_until=1004,
+        )
+
+    assert entries[0]["metrics"]["rqt"] == {
+        "1001": [],
+        "1002": [5.0, 1],
+        "1003": [],
+        "1004": [],
+    }
+    assert watermark == 1004
+
+
+def test_liveness_that_claims_nothing_keeps_the_last_second_sent():
+    with freeze_time(at(1010)):
+        entries, watermark = build({}, liveness="web", since=1004, open_until=1004)
+
+    assert entries == []
+    assert watermark == 1004
+
+
+def test_liveness_never_claims_past_the_current_second():
+    with freeze_time(at(1000)):
+        entries, watermark = build({}, liveness="web", since=998, open_until=1005)
+
+    assert entries[0]["metrics"]["rqt"] == {"999": [], "1000": []}
+    assert watermark == 1000
 
 
 def test_a_last_second_in_the_future_claims_the_current_second():

@@ -366,12 +366,16 @@ class Session:
         self, data: Series, trace: Trace | None
     ) -> tuple[list[dict[str, Any]], int | None]:
         configuration = self._configuration
+        liveness = configuration.http_name() if configuration.rqt_enabled() else None
         return payload.build(
             data,
-            liveness=configuration.http_name() if configuration.rqt_enabled() else None,
+            liveness=liveness,
             since=self._last_rqt_second,
             trace=trace if self._lease.trace() else None,
             omitted=self._log_omitted,
+            open_until=(
+                configuration.requests.open_until() if liveness is not None else None
+            ),
         )
 
     def _log_omitted(self, name: str, strategy: str) -> None:

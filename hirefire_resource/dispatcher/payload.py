@@ -18,14 +18,15 @@ def build(
     since: int | None,
     trace: dict[str, Any] | None,
     omitted: Callable[[str, str], None],
+    open_until: int | None = None,
 ) -> tuple[list[dict[str, Any]], int | None]:
     series: Series = {}
     watermark = None
 
     if liveness is not None:
-        claimed = _claim(data.get(liveness, {}).get(RQT, {}), since)
+        claimed = _claim(data.get(liveness, {}).get(RQT, {}), since, open_until)
         series[liveness] = {RQT: claimed}
-        watermark = max(claimed)
+        watermark = max(claimed, default=since)
 
     for name, strategies in data.items():
         for strategy, buckets in strategies.items():
@@ -55,11 +56,14 @@ def without_trace(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [first, *entries[1:]]
 
 
-def _claim(buckets: dict[int, Any], since: int | None) -> dict[int, Any]:
+def _claim(
+    buckets: dict[int, Any], since: int | None, open_until: int | None
+) -> dict[int, Any]:
     now = int(time.time())
     start = now if since is None else since + 1
+    end = now if open_until is None else min(open_until, now)
     claimed = dict(buckets)
-    for second in range(min(max(start, now - RQT_BACKFILL_LIMIT), now), now + 1):
+    for second in range(min(max(start, now - RQT_BACKFILL_LIMIT), now), end + 1):
         claimed.setdefault(second, Buffer.EMPTY_BUCKET)
     return claimed
 

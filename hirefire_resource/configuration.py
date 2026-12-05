@@ -9,6 +9,7 @@ from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.errors import DuplicateDynoError, MissingSamplerError
 from hirefire_resource.log import quote
 from hirefire_resource.once import Once
+from hirefire_resource.requests import Requests
 from hirefire_resource.source.cpu import CPU
 from hirefire_resource.source.http import HTTP
 from hirefire_resource.source.job_queue import JobQueue
@@ -26,6 +27,7 @@ class Configuration:
         self.job_queues = JobQueues()
         self.once = Once(self)
         self._buffer: Buffer | None = None
+        self._requests: Requests | None = None
         self._dispatcher: Dispatcher | None = None
         self._token: str | None = None
         self._logger: logging.Logger | None = None
@@ -88,6 +90,14 @@ class Configuration:
                 if self._buffer is None:
                     self._buffer = Buffer()
         return self._buffer
+
+    @property
+    def requests(self) -> Requests:
+        if self._requests is None:
+            with self._mutex:
+                if self._requests is None:
+                    self._requests = Requests()
+        return self._requests
 
     @property
     def dispatcher(self) -> Dispatcher:
@@ -154,6 +164,8 @@ class Configuration:
         return [self._always_on_cpu]
 
     def reset_after_fork(self) -> None:
+        if self._requests is not None:
+            self._requests.reinit_after_fork()
         self._always_on_cpu = None
         self._always_on_http = None
         self._request_source = None

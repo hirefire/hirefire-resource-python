@@ -457,6 +457,34 @@ def test_backfills_seconds_skipped_between_dispatches(session):
 
 
 @mocketize
+def test_a_web_process_whose_every_slot_is_taken_claims_no_second_after_its_last_start(
+    session,
+):
+    stub_lease()
+    bodies = capture_ingest_bodies()
+
+    configure_web_only()
+    with freeze_time(at(1000)):
+        session.report()
+    with freeze_time(at(1001)):
+        HireFire.configuration.requests.start(1)
+    with freeze_time(at(1004)):
+        session.report()
+    with freeze_time(at(1006)):
+        HireFire.configuration.requests.finish()
+        session.report()
+
+    assert bodies[1][0]["metrics"]["rqt"] == {"1001": []}
+    assert list(bodies[2][0]["metrics"]["rqt"]) == [
+        "1002",
+        "1003",
+        "1004",
+        "1005",
+        "1006",
+    ]
+
+
+@mocketize
 def test_backfill_preserves_buffered_samples(session):
     stub_lease()
     bodies = capture_ingest_bodies()
