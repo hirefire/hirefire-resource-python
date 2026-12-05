@@ -8,7 +8,11 @@ from typing import Any
 from hirefire_resource.identity import env
 from hirefire_resource.log import redact
 from hirefire_resource.plan import hooks as _plan_hooks
-from hirefire_resource.utility import normalize_queues, redis_tls_options
+from hirefire_resource.utility import (
+    normalize_queues,
+    rabbitmq_queue_missing,
+    redis_tls_options,
+)
 
 __all__ = [
     "async_job_queue_latency",
@@ -515,10 +519,6 @@ def _redis_dq_stats(
     return stats
 
 
-def _queue_missing(error: Exception) -> bool:
-    return getattr(error, "reply_code", None) == 404
-
-
 def _rabbitmq_job_queue_size(connection: Any, queues: set[str]) -> int:
     channel = connection.channel()
     total = 0
@@ -535,7 +535,7 @@ def _rabbitmq_ready_count(connection: Any, channel: Any, queue: str) -> tuple[in
         result = channel.queue_declare(queue=queue, passive=True)
         return int(result.method.message_count), channel
     except AMQPChannelError as error:
-        if _queue_missing(error):
+        if rabbitmq_queue_missing(error, queue):
             return 0, channel
         raise
 
@@ -558,7 +558,7 @@ def _rabbitmq_queue_latency(
     try:
         method, _properties, body = channel.basic_get(queue, auto_ack=False)
     except AMQPChannelError as error:
-        if _queue_missing(error):
+        if rabbitmq_queue_missing(error, queue):
             return 0.0, channel
         raise
 

@@ -64,7 +64,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Celery counts a task that a worker holds under its queue also when the task was sent with a countdown or an ETA through native delayed delivery (quorum queues on RabbitMQ with a topic exchange, Celery 5.5 and later). Such a task carries the delay in front of its routing key and counted under no sampled queue, so a worker could scale down while it ran.
 - Celery queue samples time out after 5 seconds when the broker does not respond. With a `celery_app` that the caller passes, the timeouts of that app apply, unless a worker library that is set up in the HireFire UI reads the same app.
 - A Celery broker that is down no longer reports job queue size or latency as 0.
-- Celery job queue size and latency on RabbitMQ no longer read every channel error as an empty queue. Only a queue that does not exist counts as 0. Another error, such as a refused permission (403) or a locked queue (405), fails the sample, where 1.x reported 0 while jobs waited.
+- Celery job queue size and latency on RabbitMQ no longer read every channel error as an empty queue. Only a queue that does not exist counts as 0. Another error, such as a refused permission (403), a locked queue (405), or a queue whose node is down (also 404), fails the sample, where 1.x reported 0 while jobs waited.
+- Celery and Dramatiq on RabbitMQ log a warning once per queue that does not exist, which counts as 0 messages, as the Ruby client does for Bunny. A mistyped queue name no longer reads as an empty queue without a line.
 - A `broker_url` passed to a Celery macro is used. `CELERY_BROKER_URL` overruled it before, without an error.
 - Celery `job_queue_size` with `celery_app` no longer raises `AttributeError` on every sample after an error closed a broker connection in the app's pool.
 - Celery job queue latency reads the age of a task published with `task_protocol = 1`. It read 0 for such a task.

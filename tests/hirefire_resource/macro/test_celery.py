@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import socket
 import subprocess
@@ -1033,7 +1034,12 @@ def channel_that_raises(error):
 
 @pytest.mark.parametrize(
     "error",
-    [NotFound("NOT_FOUND"), ChannelError("NOT_FOUND", (50, 10), reply_code=404)],
+    [
+        NotFound("NOT_FOUND - no queue 'celery' in vhost '/'"),
+        ChannelError(
+            "NOT_FOUND - no queue 'celery' in vhost '/'", (50, 10), reply_code=404
+        ),
+    ],
 )
 def test_a_rabbitmq_queue_that_does_not_exist_counts_as_empty(error):
     latency = _job_queue_latency_rabbitmq(channel_that_raises(error), "celery")
@@ -1043,10 +1049,35 @@ def test_a_rabbitmq_queue_that_does_not_exist_counts_as_empty(error):
     assert _job_queue_size_rabbitmq(channel_that_raises(error), "celery") == 0
 
 
+def test_a_rabbitmq_queue_that_does_not_exist_is_named_once_in_the_log(caplog):
+    caplog.set_level(logging.WARNING)
+    error = NotFound("NOT_FOUND - no queue 'celery' in vhost '/'")
+
+    queue = f"missing-{uuid.uuid4().hex}"
+
+    _job_queue_size_rabbitmq(channel_that_raises(error), queue)
+    _job_queue_latency_rabbitmq(channel_that_raises(error), queue)
+
+    lines = [
+        r.getMessage() for r in caplog.records if "does not exist" in r.getMessage()
+    ]
+    assert lines == [
+        f'[HireFire] RabbitMQ queue "{queue}" does not exist. It counts as 0 messages.'
+    ]
+
+
 @pytest.mark.parametrize(
     "error",
     [
         AccessRefused("ACCESS_REFUSED"),
+        NotFound(
+            "NOT_FOUND - home node 'rabbit@b' of durable queue 'celery' in vhost '/' is down or inaccessible"
+        ),
+        ChannelError(
+            "NOT_FOUND - home node 'rabbit@b' of durable queue 'celery' in vhost '/' is down or inaccessible",
+            (50, 10),
+            reply_code=404,
+        ),
         ResourceLocked("RESOURCE_LOCKED"),
         ChannelError("PRECONDITION_FAILED", (60, 70), reply_code=406),
         ChannelError("channel closed"),

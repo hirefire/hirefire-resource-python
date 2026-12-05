@@ -2,6 +2,7 @@ import math
 
 from hirefire_resource import identity
 from hirefire_resource.errors import MissingQueueError
+from hirefire_resource.log import quote
 
 
 def round_half_up(value: float, ndigits: int = 0) -> float:
@@ -33,3 +34,22 @@ def redis_tls_options(url: str) -> dict[str, str]:
     if url.lower().startswith("rediss://") and identity.heroku_dyno() is not None:
         return {"ssl_cert_reqs": "none"}
     return {}
+
+
+def rabbitmq_queue_missing(error: object, queue: str) -> bool:
+    if getattr(error, "reply_code", None) != 404:
+        return False
+    if "no queue " not in str(getattr(error, "reply_text", None) or ""):
+        return False
+    from hirefire_resource.hirefire import HireFire
+
+    HireFire.configuration.once.log(
+        "warning",
+        "missing_queue",
+        lambda: (
+            f"[HireFire] RabbitMQ queue {quote(queue)} does not exist. "
+            "It counts as 0 messages."
+        ),
+        key=queue,
+    )
+    return True

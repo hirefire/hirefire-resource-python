@@ -21,7 +21,7 @@ from hirefire_resource.identity import env
 from hirefire_resource.log import format_error, quote, redact, safe_log
 from hirefire_resource.plan import hooks as _plan_hooks
 from hirefire_resource.strategy import JQS
-from hirefire_resource.utility import normalize_queues
+from hirefire_resource.utility import normalize_queues, rabbitmq_queue_missing
 
 __all__ = [
     "async_job_queue_latency",
@@ -378,13 +378,9 @@ def _job_queue_latency_rabbitmq(channel: Any, queue: str) -> float:
         finally:
             _return_to_queue(channel, message.delivery_tag)
     except ChannelError as error:
-        if _queue_missing(error):
+        if rabbitmq_queue_missing(error, queue):
             return 0.0
         raise
-
-
-def _queue_missing(error: ChannelError) -> bool:
-    return error.reply_code == 404
 
 
 def _return_to_queue(channel: Any, delivery_tag: int) -> None:
@@ -414,7 +410,7 @@ def _job_queue_size_rabbitmq(channel: Any, queue: str, arguments: Any = None) ->
             queue=queue, passive=True, arguments=arguments
         ).message_count
     except ChannelError as error:
-        if _queue_missing(error):
+        if rabbitmq_queue_missing(error, queue):
             return 0
         raise
 

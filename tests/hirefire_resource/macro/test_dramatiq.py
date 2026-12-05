@@ -1,4 +1,5 @@
 import importlib
+import logging
 import os
 import sys
 import threading
@@ -2216,7 +2217,9 @@ class ChannelsOfABrokerWithoutTheQueueGone:
             self.connection.asked.append(queue)
             if queue == "gone":
                 self.is_closed = True
-                raise pika.exceptions.ChannelClosedByBroker(404, "NOT_FOUND")
+                raise pika.exceptions.ChannelClosedByBroker(
+                    404, "NOT_FOUND - no queue 'gone' in vhost '/'"
+                )
 
         def queue_declare(self, queue, passive=False):
             self._ask(queue)
@@ -2285,6 +2288,42 @@ def test_rabbitmq_channel_error_other_than_a_missing_queue_raises(monkeypatch):
 
     with pytest.raises(pika.exceptions.ChannelClosedByBroker):
         job_queue_size("default", broker_url=amqp_url)
+
+
+def test_a_rabbitmq_404_for_a_queue_whose_node_is_down_fails_the_sample(
+    monkeypatch, caplog
+):
+    caplog.set_level(logging.WARNING)
+    down = (
+        "NOT_FOUND - home node 'rabbit@b' of durable queue 'default' "
+        "in vhost '/' is down or inaccessible"
+    )
+
+    class Channel:
+        is_closed = False
+
+        def queue_declare(self, queue, passive=False):
+            self.is_closed = True
+            raise pika.exceptions.ChannelClosedByBroker(404, down)
+
+    class Connection:
+        is_open = True
+
+        def channel(self):
+            return Channel()
+
+        def close(self):
+            self.is_open = False
+
+    monkeypatch.setattr(
+        dramatiq_macro.pika, "BlockingConnection", lambda *a, **k: Connection()
+    )
+
+    with pytest.raises(pika.exceptions.ChannelClosedByBroker) as error:
+        job_queue_size("default", broker_url=amqp_url)
+
+    assert error.value.reply_text == down
+    assert "does not exist" not in caplog.text
 
 
 def test_rabbitmq_generic_error_with_404_in_message_raises(monkeypatch):
