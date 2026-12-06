@@ -25,7 +25,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Support Django 5 and 6, Starlette 1, and RQ 2.
 - The package now ships PEP 561 type hints (`py.typed`).
 - Requests to HireFire carry `User-Agent: hirefire-resource-python/<version>`. 1.x sent none.
-- Requests to HireFire carry the token in `Authorization: Bearer <token>`. 1.x sent it in `HireFire-Token`.
 
 ### Changed
 
@@ -46,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Breaking: A second `config.dyno` with a sampler for the same name raises `DuplicateDynoError`, and names are compared without case. 1.x kept both. A `with HireFire.configure()` block that runs twice in a process declares its names twice.
 - Breaking: The second parameter of `config.dyno` is named `sampler` (1.x named it `proc`). A call that passes the sampler by position is not affected.
 - Breaking: The Flask and Quart middleware wrap the inner app, as the Flask and Quart docs show: `app.wsgi_app = HireFireMiddleware(app.wsgi_app)` and `app.asgi_app = HireFireMiddleware(app.asgi_app)`. 1.x took the app itself.
+- Requests to HireFire carry the token in `Authorization: Bearer <token>`. 1.x sent it in `HireFire-Token`.
 
 ### Deprecated
 
