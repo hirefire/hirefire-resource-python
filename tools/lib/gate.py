@@ -17,7 +17,7 @@ FRAMEWORKS = [
     "starlette",
     "starlette1",
 ]
-LIBRARIES = {"celery": ["celery"], "rq": ["rq", "rq2"], "dramatiq": ["dramatiq"]}
+LIBRARIES = {"celery": ["celery"], "rq": ["rq", "rq2", "rq3"], "dramatiq": ["dramatiq"]}
 
 
 def changed_paths():

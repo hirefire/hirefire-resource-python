@@ -30,6 +30,7 @@ ORDER = [
     "django6",
     "django5",
     "django4",
+    "rq3",
     "rq2",
     "rq",
     "dramatiq",

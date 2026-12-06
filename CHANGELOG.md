@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Celery `job_queue_latency` and `async_job_queue_latency` accept `celery_app`, as the size does, and read a queue under the key prefix of that app.
 - Dramatiq adapter: job queue size and job queue latency (Redis queued plus delayed jobs that are due, RabbitMQ on the main queue only).
 - Support Python 3.13 and 3.14.
-- Support Django 5 and 6, Starlette 1, and RQ 2.
+- Support Django 5 and 6, Starlette 1, and RQ 2 and 3.
 - The package now ships PEP 561 type hints (`py.typed`).
 - Requests to HireFire carry `User-Agent: hirefire-resource-python/<version>`. 1.x sent none.
 
