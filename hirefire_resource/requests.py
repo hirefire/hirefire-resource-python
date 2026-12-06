@@ -1,3 +1,4 @@
+import asyncio
 import threading
 import time
 from collections.abc import Mapping
@@ -9,12 +10,16 @@ def capacity(environ: Mapping[str, Any]) -> int | None:
 
 
 class Requests:
+    TICK = 1.0
+
     def __init__(self) -> None:
         self._mutex = threading.Lock()
         self._running = 0
         self._most = 0
         self._capacity: int | None = None
         self._open_second: int | None = None
+        self._loops: list[asyncio.AbstractEventLoop] = []
+        self._heard: int | None = None
 
     def start(self, capacity: int | None) -> None:
         with self._mutex:
@@ -29,9 +34,21 @@ class Requests:
                 self._running -= 1
             self._open_second = int(time.time())
 
+    def attend(self, loop: asyncio.AbstractEventLoop) -> None:
+        with self._mutex:
+            if any(seen is loop for seen in self._loops):
+                return
+            self._loops = [seen for seen in self._loops if not seen.is_closed()]
+            self._loops.append(loop)
+        self._tick(loop)
+
     def open_until(self) -> int | None:
         with self._mutex:
-            return self._open_second if self._full() else None
+            if self._full():
+                return self._open_second
+            if any(not loop.is_closed() for loop in self._loops):
+                return self._heard
+            return None
 
     def reinit_after_fork(self) -> None:
         self._mutex = threading.Lock()
@@ -39,6 +56,18 @@ class Requests:
         self._most = 0
         self._capacity = None
         self._open_second = None
+        self._loops = []
+        self._heard = None
+
+    def _tick(self, loop: asyncio.AbstractEventLoop) -> None:
+        with self._mutex:
+            if not any(seen is loop for seen in self._loops):
+                return
+            self._heard = int(time.time())
+        try:
+            loop.call_later(self.TICK, self._tick, loop)
+        except RuntimeError:
+            pass
 
     def _full(self) -> bool:
         return (

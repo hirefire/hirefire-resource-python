@@ -1,6 +1,8 @@
+import asyncio
 from collections.abc import Awaitable, Callable, Mapping, MutableMapping
 from typing import Any
 
+from hirefire_resource import HireFire
 from hirefire_resource.identity import presence
 from hirefire_resource.middleware import process_request_queue_time
 
@@ -34,5 +36,15 @@ class HireFireMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
+            _attend()
             process_request_queue_time(extract=lambda: request_start_from_scope(scope))
         await self.app(scope, receive, send)
+
+
+def _attend() -> None:
+    try:
+        configuration = HireFire.configuration
+        if configuration.samples_requests():
+            configuration.requests.attend(asyncio.get_running_loop())
+    except Exception:
+        pass

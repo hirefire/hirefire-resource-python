@@ -119,3 +119,20 @@ async def test_non_http_scopes_pass_through_without_sampling(scope_type):
 
     assert calls == [scope_type]
     process.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_request_starts_the_clock_of_its_event_loop_once_the_client_samples(
+    client, set_HIREFIRE_TOKEN, monkeypatch
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    with patch.object(Dispatcher, "start"):
+        await client.get("/any")
+        assert HireFire.configuration.requests.open_until() == int(time.time())
+
+
+@pytest.mark.asyncio
+async def test_a_request_starts_no_clock_while_the_client_does_not_sample(client):
+    await client.get("/any")
+
+    assert HireFire.configuration.requests.open_until() is None
