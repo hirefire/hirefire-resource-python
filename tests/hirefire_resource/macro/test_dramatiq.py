@@ -833,6 +833,26 @@ def test_dq_wave_cache_does_not_reuse_stats_across_broker_urls():
         client1.close()
 
 
+def test_a_dq_walk_during_which_a_round_ends_is_not_kept_for_the_next_round():
+    walks = []
+
+    class Client:
+        def lrange(self, key, start, end):
+            walks.append(key)
+            dramatiq_macro.after_sample_job_queues()
+            dramatiq_macro.before_sample_job_queues()
+            return []
+
+    dramatiq_macro.before_sample_job_queues()
+    try:
+        for _ in range(2):
+            dramatiq_macro._redis_dq_stats(Client(), "dramatiq", "default", 0, "app")
+    finally:
+        dramatiq_macro.after_sample_job_queues()
+
+    assert walks == ["dramatiq:default.DQ", "dramatiq:default.DQ"]
+
+
 def test_dq_walk_is_memoized_for_one_sample_wave(monkeypatch):
     client = redis.Redis.from_url(redis_url)
     try:

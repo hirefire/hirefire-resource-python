@@ -516,8 +516,9 @@ def _redis_dq_stats(
     client: Any, namespace: str, queue: str, now_ms: int, identity: object
 ) -> tuple[int, int | None]:
     cache_key = (identity, namespace, queue)
-    if _dq_wave is not None and cache_key in _dq_wave:
-        return _dq_wave[cache_key]
+    wave = _dq_wave
+    if wave is not None and cache_key in wave:
+        return wave[cache_key]
 
     ids = client.lrange(f"{namespace}:{queue}.DQ", 0, _DQ_WALK_LIMIT - 1)
     due_count = 0
@@ -536,8 +537,8 @@ def _redis_dq_stats(
                     earliest = eta
 
     stats = (due_count, earliest)
-    if _dq_wave is not None:
-        _dq_wave[cache_key] = stats
+    if wave is not None:
+        wave[cache_key] = stats
     return stats
 
 
