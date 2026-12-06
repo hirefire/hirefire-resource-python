@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CPU activity is sampled automatically on supported platforms when the process is identified.
 - A `with HireFire.configure()` block and `HireFire.boot()` start metric collection when a token is set, except in a `heroku run` dyno and in the release phase of Heroku. `HireFire.reset()` stops the dispatcher and clears configuration.
 - `config.token` can set the HireFire token in code. 1.x read only `HIREFIRE_TOKEN`.
-- `HIREFIRE_SERVICE_NAME` sets the process name. It is meant for platforms that do not detect the name automatically, and it overrides a detected name, also the `DYNO` of Heroku.
+- `HIREFIRE_SERVICE_NAME` sets the process name and overrides the name that the platform provides. On Heroku the name comes from `DYNO`, so the variable is not needed there. A Heroku config var applies to every dyno of the app, and a warning is logged when the variable and `DYNO` disagree.
 - `HIREFIRE_CELERY_BROKER_URL`, `HIREFIRE_RQ_URL`, and `HIREFIRE_DRAMATIQ_URL` (optional `HIREFIRE_DRAMATIQ_NAMESPACE`) set the broker URL for the samples of a worker library that is set up in the HireFire UI. A macro call in the app reads `HIREFIRE_DRAMATIQ_NAMESPACE` and none of the three URLs.
 - The samples of a worker library that is set up in the HireFire UI log once, at info, which broker they read: `[HireFire] Plan samples for "rq" read rediss://***@host:6380/0.`, without the credentials, query, or fragment of the address.
 - A line that the client logs for an error hides the credentials, query, and fragment of any URL that the error quotes.
