@@ -6,7 +6,7 @@ cd "$TOOLS_ROOT"
 bin/services up
 
 mkdir -p "$TOOLS_RESULTS"
-tox run-parallel --notest --parallel "${TOOLS_JOBS:-6}" --parallel-no-spinner
+tox run --notest
 
 if [ ! -x "$TOOLS_VENV/bin/python" ]; then
   python3.14 -m venv "$TOOLS_VENV"
