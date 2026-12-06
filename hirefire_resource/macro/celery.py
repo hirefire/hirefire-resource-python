@@ -51,6 +51,8 @@ _DELAYED_DELIVERY_PREFIX = re.compile(r"\A(?:[01]\.){28}")
 _held_tasks_lock = threading.Lock()
 _held_tasks: dict[object, "_HeldTasks"] = {}
 _owned_apps: "weakref.WeakSet[Celery]" = weakref.WeakSet()
+_owned_lock = threading.Lock()
+_owned_by_url: "dict[str, Celery]" = {}
 _followed_apps: "weakref.WeakSet[Any]" = weakref.WeakSet()
 _DUE_SCAN_LIMIT = 1000
 _DUE_SCAN_CHUNK = 100
@@ -62,9 +64,11 @@ def plan_options(strategy: object, options: object) -> dict[str, Any]:
 
 
 def reinit_after_fork() -> None:
-    global _held_tasks_lock, _held_tasks
+    global _held_tasks_lock, _held_tasks, _owned_lock, _owned_by_url
     _held_tasks_lock = threading.Lock()
     _held_tasks = {}
+    _owned_lock = threading.Lock()
+    _owned_by_url = {}
 
 
 def queues_required() -> bool:
@@ -133,6 +137,14 @@ def _any_transport_timeouts() -> dict[str, float]:
 
 
 def _owned_celery_app(url: str) -> Celery:
+    with _owned_lock:
+        app = _owned_by_url.get(url)
+        if app is None:
+            app = _owned_by_url[url] = _new_owned_celery_app(url)
+        return app
+
+
+def _new_owned_celery_app(url: str) -> Celery:
     app = Celery(broker=url, set_as_current=False)
     _owned_apps.add(app)
     app.conf.broker_pool_limit = None

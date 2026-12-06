@@ -67,6 +67,25 @@ def _assert_sample_bounded(fn):
     assert raised is not None or result in (0, 0.0)
 
 
+def test_samples_of_one_broker_url_share_one_app_and_add_no_app_to_celery():
+    url = "redis://localhost:6379/9"
+    first = _owned_celery_app(url)
+    apps = len(_state._apps)
+
+    assert _owned_celery_app(url) is first
+    assert len(_state._apps) == apps
+    assert _owned_celery_app("redis://localhost:6379/8") is not first
+
+
+def test_a_fork_reset_makes_a_new_app_for_a_broker_url():
+    url = "redis://localhost:6379/7"
+    inherited = _owned_celery_app(url)
+
+    celery_macro.reinit_after_fork()
+
+    assert _owned_celery_app(url) is not inherited
+
+
 def test_owned_celery_app_sets_redis_timeouts():
     app = _owned_celery_app("redis://localhost:6379/0")
     opts = dict(app.conf.broker_transport_options)
