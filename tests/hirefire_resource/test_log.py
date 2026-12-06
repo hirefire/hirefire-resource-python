@@ -173,6 +173,9 @@ def test_format_error_strips_url_userinfo():
         ("redis://:pa#ss@host:6379/0", "redis://***@host:6379/0"),
         ("no reply from redis://host:6379/0", "no reply from redis://host:6379/0"),
         ("http://host/path failed for a@b", "http://host/path failed for a@b"),
+        ("://user:secret@host", "://***@host"),
+        ("redis://@host:6379/0", "redis://***@host:6379/0"),
+        ("user@://host", "user@://host"),
     ],
 )
 def test_format_error_hides_the_credentials_of_a_url_and_nothing_else(text, expected):

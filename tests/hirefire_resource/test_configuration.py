@@ -307,6 +307,15 @@ def test_reset_after_fork_clears_always_on_sources(config, monkeypatch):
     assert config._always_on_cpu is None
 
 
+def test_reset_after_fork_forgets_the_requests_of_the_parent(config):
+    config.requests.start(1)
+    assert config.requests.open_until() is not None
+
+    config.reset_after_fork()
+
+    assert config.requests.open_until() is None
+
+
 def test_prefork_web_handoff_matches_rqt_enabled(config, monkeypatch):
     assert not config.prefork_web_handoff()
     monkeypatch.setenv("DYNO", "web.1")

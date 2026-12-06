@@ -98,3 +98,25 @@ def test_a_macro_is_imported_while_the_guard_is_held(monkeypatch):
 
     assert plan.load_macro("rq") == plan.ADAPTERS["rq"]
     assert seen == [True]
+
+
+def test_the_fork_hooks_are_registered_once(monkeypatch):
+    registered = []
+    monkeypatch.setattr(fork_guard, "_installed", False)
+    monkeypatch.setattr(
+        fork_guard.os, "register_at_fork", lambda **hooks: registered.append(hooks)
+    )
+
+    fork_guard.install()
+    fork_guard.install()
+
+    assert len(registered) == 1
+
+
+def test_a_platform_without_fork_hooks_installs_none(monkeypatch):
+    monkeypatch.setattr(fork_guard, "_installed", False)
+    monkeypatch.delattr(fork_guard.os, "register_at_fork")
+
+    fork_guard.install()
+
+    assert not fork_guard._installed

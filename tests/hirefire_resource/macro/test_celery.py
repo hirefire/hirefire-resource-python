@@ -1102,6 +1102,53 @@ def test_the_rabbitmq_latency_peeks_no_further_than_its_limit(monkeypatch):
     assert channel.returned == [1, 2]
 
 
+def test_the_redis_latency_reads_one_task_and_then_a_hundred_at_a_time_up_to_1001():
+    client = _RedisList([_stamped(-9)] + [_stamped(3600)] * 1100)
+
+    latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
+
+    assert latency == 0
+    assert client.reads == [(-1, -1)] + [
+        (-(seen + 100), -(seen + 1)) for seen in range(1, 1001, 100)
+    ]
+
+
+def test_the_rabbitmq_latency_peeks_at_ten_tasks_at_most():
+    now = datetime.now(timezone.utc)
+    later = now + timedelta(hours=1)
+    channel = _RabbitQueue(*[later] * 10, now - timedelta(seconds=7))
+
+    latency = _job_queue_latency_rabbitmq(channel, "celery")
+
+    assert latency == 0
+    assert channel.returned == list(range(1, 11))
+
+
+def test_a_task_without_a_due_time_counts_as_due_now():
+    client = _RedisList([_stamped(-9), '{"headers": {}}'])
+
+    latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
+
+    _assert_float_seconds(latency)
+    assert latency == 0
+    assert client.reads == [(-1, -1)]
+
+
+def test_a_task_due_in_this_very_second_counts_as_due(monkeypatch):
+    monkeypatch.setattr(celery_macro, "time", SimpleNamespace(time=lambda: 1000.0))
+    client = _RedisList(
+        [
+            '{"headers": {"run_at": "1970-01-01T00:16:30+00:00"}}',
+            '{"headers": {"run_at": "1970-01-01T00:16:40+00:00"}}',
+        ]
+    )
+
+    latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
+
+    assert latency == 0
+    assert client.reads == [(-1, -1)]
+
+
 def test_a_due_task_behind_a_task_with_a_future_eta_has_its_latency(celery_app):
     broker_url = celery_app.conf.broker_url
     sent_at = datetime.now(timezone.utc)

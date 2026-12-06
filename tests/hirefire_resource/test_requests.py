@@ -1,6 +1,8 @@
 import asyncio
+import gc
 import threading
 import time
+import weakref
 from types import SimpleNamespace
 
 from freezegun import freeze_time
@@ -171,3 +173,93 @@ def test_a_fork_reset_forgets_the_event_loops_of_the_parent(monkeypatch):
         return requests.open_until()
 
     assert asyncio.run(app()) is None
+
+
+class _Loop:
+    def __init__(self):
+        self.closed = False
+        self.delays = []
+
+    def is_closed(self):
+        return self.closed
+
+    def call_later(self, delay, callback, *arguments):
+        self.delays.append(delay)
+
+
+def test_an_event_loop_is_heard_once_a_second_however_often_it_is_attended():
+    requests = Requests()
+    loop = _Loop()
+
+    requests.attend(loop)
+    requests.attend(loop)
+
+    assert loop.delays == [1.0]
+
+
+def test_a_second_event_loop_holds_its_process_once_the_first_is_closed(monkeypatch):
+    clock = _clock(monkeypatch, 1000.0)
+    requests = Requests()
+    first = _Loop()
+    requests.attend(first)
+    first.closed = True
+    clock[0] = 1004.0
+
+    requests.attend(_Loop())
+
+    assert requests.open_until() == 1004
+
+
+def test_a_closed_event_loop_is_let_go():
+    requests = Requests()
+    first = _Loop()
+    gone = weakref.ref(first)
+    requests.attend(first)
+    first.closed = True
+
+    requests.attend(_Loop())
+    del first
+    gc.collect()
+
+    assert gone() is None
+
+
+def test_an_event_loop_holds_nothing_before_its_first_tick(monkeypatch):
+    _clock(monkeypatch, 1000.0)
+    requests = Requests()
+    seen = []
+    monkeypatch.setattr(
+        requests, "_tick", lambda loop: seen.append(requests.open_until())
+    )
+
+    requests.attend(_Loop())
+
+    assert seen == [None]
+
+
+def test_a_fork_reset_forgets_when_an_event_loop_of_the_parent_was_heard(monkeypatch):
+    _clock(monkeypatch, 1000.0)
+    requests = Requests()
+    requests.attend(_Loop())
+    requests.reinit_after_fork()
+    seen = []
+    monkeypatch.setattr(
+        requests, "_tick", lambda loop: seen.append(requests.open_until())
+    )
+
+    requests.attend(_Loop())
+
+    assert seen == [None]
+
+
+def test_a_fork_reset_frees_a_lock_that_a_thread_of_the_parent_held():
+    requests = Requests()
+    requests._mutex.acquire()
+
+    requests.reinit_after_fork()
+    answered = threading.Event()
+    threading.Thread(
+        target=lambda: (requests.open_until(), answered.set()), daemon=True
+    ).start()
+
+    assert answered.wait(5)

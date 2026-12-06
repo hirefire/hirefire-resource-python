@@ -1705,6 +1705,25 @@ def test_a_pika_without_blocking_connection_reads_rabbitmq_with_connection(
         _rmq_cleanup(queue)
 
 
+def test_a_pika_without_blocking_connection_raises_the_failure_of_the_last_address(
+    monkeypatch,
+):
+    from pika.exceptions import AMQPConnectionError
+
+    failures = [AMQPConnectionError("first refused"), OSError("second refused")]
+
+    def refuse(parameters, timeout):
+        raise failures.pop(0)
+
+    monkeypatch.delattr(dramatiq_macro.pika, "BlockingConnection")
+    monkeypatch.setattr(dramatiq_macro.pika, "Connection", refuse)
+
+    with pytest.raises(OSError, match="second refused"):
+        dramatiq_macro._open_pika(["first", "second"])
+    with pytest.raises(AMQPConnectionError, match="no connection parameters"):
+        dramatiq_macro._open_pika([])
+
+
 def test_rabbitmq_job_queue_latency_head_age_and_requeue():
     queue = f"hf_dramatiq_lat_{uuid.uuid4().hex[:8]}"
     _rmq_cleanup(queue)

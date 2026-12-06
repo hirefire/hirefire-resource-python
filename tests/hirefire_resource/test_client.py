@@ -4,6 +4,8 @@ import io
 import os
 import socket
 import ssl
+import subprocess
+import sys
 import time
 from types import SimpleNamespace
 
@@ -1107,6 +1109,20 @@ def test_prepare_makes_no_tls_context_in_a_child_of_the_process_that_prepared(
 
     assert tls_contexts == []
     assert Client._tls == (os.getpid() + 1, inherited)
+
+
+def test_a_new_process_prepares_its_client_on_the_first_call():
+    script = (
+        "from hirefire_resource.client import Client\n"
+        "Client.prepare()\n"
+        "print(Client._tls is not None)\n"
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=60
+    )
+
+    assert result.stdout == "True\n"
 
 
 def test_a_connection_opened_after_a_dropped_one_makes_no_further_tls_context(
