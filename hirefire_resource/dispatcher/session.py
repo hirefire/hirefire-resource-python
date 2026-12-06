@@ -98,7 +98,11 @@ class Session:
             self.close()
 
     def sampling(self) -> bool:
-        return self._running(self._lease_thread) or self._running(self._sample_thread)
+        return (
+            self._running(self._lease_thread)
+            or self._running(self._sample_thread)
+            or self._predecessor_sampling()
+        )
 
     def discard_inherited(self) -> None:
         self._live = False

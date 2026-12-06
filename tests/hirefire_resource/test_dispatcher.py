@@ -3312,3 +3312,20 @@ def test_a_dispatch_whose_buffer_cannot_be_read_counts_as_a_failed_dispatch(
         session.report()
 
     assert "[HireFire] Dispatch error: RuntimeError: flush boom" in messages(caplog)
+
+
+def test_a_session_waits_for_a_sample_round_of_a_session_two_starts_before_it():
+    release = threading.Event()
+    first = Session(HireFire.configuration)
+    first._sample_thread = threading.Thread(target=release.wait, daemon=True)
+    first._sample_thread.start()
+    second = Session(HireFire.configuration, after=first)
+    third = Session(HireFire.configuration, after=second)
+
+    try:
+        assert third._predecessor_sampling()
+    finally:
+        release.set()
+        first._sample_thread.join(5)
+
+    assert not third._predecessor_sampling()
