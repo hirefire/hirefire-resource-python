@@ -5,10 +5,15 @@ import re
 from hirefire_resource.identity import env
 
 _RUN = re.compile(r"[^ \t\n\v\f\r]+")
+_QUERY = re.compile(r"[?#].*", re.S)
 
 
 def redact(text: str) -> str:
     return _RUN.sub(_hide_credentials, text)
+
+
+def address(url: str) -> str:
+    return _QUERY.sub("", _on_one_line(redact(url)))
 
 
 def _hide_credentials(run: re.Match[str]) -> str:

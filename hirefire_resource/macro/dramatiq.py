@@ -6,7 +6,7 @@ import time
 from typing import Any
 
 from hirefire_resource.identity import env
-from hirefire_resource.log import redact
+from hirefire_resource.log import address
 from hirefire_resource.plan import hooks as _plan_hooks
 from hirefire_resource.utility import (
     normalize_queues,
@@ -203,7 +203,7 @@ def plan_source(
 ) -> str:
     if broker is not None:
         return f"the {type(broker).__name__} of the app"
-    return redact(_resolve_broker_url(broker_url))
+    return address(_resolve_broker_url(broker_url))
 
 
 def queues_required() -> bool:

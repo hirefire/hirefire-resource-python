@@ -79,3 +79,6 @@ def test_plan_source_is_the_url_a_plan_sample_reads_without_its_credentials(
 
     assert rq_macro.plan_source() == "redis://***@env-host:6379/2"
     assert rq_macro.plan_source(redis_url="redis://hf/1") == "redis://hf/1"
+    assert rq_macro.plan_source(redis_url="redis://hf/1?password=secret") == (
+        "redis://hf/1"
+    )

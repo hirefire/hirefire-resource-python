@@ -18,7 +18,7 @@ from dateutil.parser import parse
 
 from hirefire_resource.errors import SampleIncompleteError, SampleNotReadyError
 from hirefire_resource.identity import env
-from hirefire_resource.log import format_error, quote, redact, safe_log
+from hirefire_resource.log import address, format_error, quote, safe_log
 from hirefire_resource.plan import hooks as _plan_hooks
 from hirefire_resource.strategy import JQS
 from hirefire_resource.utility import normalize_queues, rabbitmq_queue_missing
@@ -619,7 +619,7 @@ def plan_source(
     if celery_app is not None:
         name = f" {quote(celery_app.main)}" if celery_app.main else ""
         return f"the Celery app{name} of this process"
-    source = redact(_resolve_broker_url(broker_url))
+    source = address(_resolve_broker_url(broker_url))
     count = len(_host_apps())
     if count > 1 and not broker_url:
         return (

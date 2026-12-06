@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from hirefire_resource.log import format_error, quote, safe_log, verbose
+from hirefire_resource.log import address, format_error, quote, safe_log, verbose
 from tests.helpers import STARTING, boot_in_a_new_process
 
 HOST_FORMAT = "host %(levelname)s %(name)s %(message)s"
@@ -295,3 +295,20 @@ def test_the_verbose_lines_are_off_without_the_variable(monkeypatch):
     monkeypatch.delenv("HIREFIRE_VERBOSE", raising=False)
 
     assert verbose() is False
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        (
+            "rediss://user:secret@redis.example:6380/1",
+            "rediss://***@redis.example:6380/1",
+        ),
+        ("redis://:secret@host/0?password=other#x", "redis://***@host/0"),
+        ("redis://:pa?ss#wo@host/0", "redis://***@host/0"),
+        ("redis://host/0?password=secret", "redis://host/0"),
+        ("redis://host\n:6379", "redis://host\\n:6379"),
+    ],
+)
+def test_address_hides_credentials_and_drops_the_query_and_fragment(url, expected):
+    assert address(url) == expected
