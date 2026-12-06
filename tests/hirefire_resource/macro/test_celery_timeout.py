@@ -77,12 +77,15 @@ def test_samples_of_one_broker_url_share_one_app_and_add_no_app_to_celery():
     assert _owned_celery_app("redis://localhost:6379/8") is not first
 
 
-def test_a_fork_reset_makes_a_new_app_for_a_broker_url():
+def test_a_fork_reset_makes_a_new_app_and_lock_for_a_broker_url():
     url = "redis://localhost:6379/7"
     inherited = _owned_celery_app(url)
+    inherited_lock = celery_macro._owned_lock
 
-    celery_macro.reinit_after_fork()
+    with inherited_lock:
+        celery_macro.reinit_after_fork()
 
+    assert celery_macro._owned_lock is not inherited_lock
     assert _owned_celery_app(url) is not inherited
 
 
