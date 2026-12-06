@@ -312,6 +312,7 @@ hirefire_resource.macro.dramatiq.supports_plan_strategy  (import from hirefire_r
 hirefire_resource.macro.rq.__all__ = ['async_job_queue_latency', 'async_job_queue_size', 'async_job_queue_working', 'job_queue_latency', 'job_queue_size', 'job_queue_working']
 hirefire_resource.macro.rq.Any  (import from typing)
 hirefire_resource.macro.rq.JQS = 'jqs'  constant
+hirefire_resource.macro.rq.PackageNotFoundError  (import from importlib.metadata)
 hirefire_resource.macro.rq.address  (import from hirefire_resource.log)
 hirefire_resource.macro.rq.after_sample_job_queues  (import from hirefire_resource.plan.hooks)
 hirefire_resource.macro.rq.async_job_queue_latency(*queues: str, redis_url: str | None = None) -> float  async function
@@ -333,6 +334,7 @@ hirefire_resource.macro.rq.redis_tls_options  (import from hirefire_resource.uti
 hirefire_resource.macro.rq.reinit_after_fork  (import from hirefire_resource.plan.hooks)
 hirefire_resource.macro.rq.release  (import from hirefire_resource.plan.hooks)
 hirefire_resource.macro.rq.supports_plan_strategy  (import from hirefire_resource.plan.hooks)
+hirefire_resource.macro.rq.version  (import from importlib.metadata)
 hirefire_resource.middleware.Callable  (import from collections.abc)
 hirefire_resource.middleware.HireFire  (import from hirefire_resource.hirefire)
 hirefire_resource.middleware.REQUEST_QUEUE_TIME_LIMIT = 60000  constant

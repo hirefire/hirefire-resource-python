@@ -1398,6 +1398,10 @@
         "kind": "constant",
         "value": "'jqs'"
       },
+      "PackageNotFoundError": {
+        "from": "importlib.metadata",
+        "kind": "import"
+      },
       "address": {
         "from": "hirefire_resource.log",
         "kind": "import"
@@ -1480,6 +1484,10 @@
       },
       "supports_plan_strategy": {
         "from": "hirefire_resource.plan.hooks",
+        "kind": "import"
+      },
+      "version": {
+        "from": "importlib.metadata",
         "kind": "import"
       }
     }

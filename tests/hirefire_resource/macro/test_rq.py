@@ -1,8 +1,13 @@
+import json
 import os
+import subprocess
+import sys
 import time
 from datetime import datetime, timezone
+from importlib.metadata import PackageNotFoundError
 
 import pytest
+import rq
 from freezegun import freeze_time
 from redis import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -770,3 +775,176 @@ def test_a_sample_closes_its_connection_before_it_returns(sample, monkeypatch):
         left = {client["id"] for client in observer.client_list()} - before
     assert len(kept) == 1
     assert left == set()
+
+
+RQ_MAJOR = int(rq.__version__.split(".")[0])
+
+_JOB_THAT_SAMPLES = """
+from hirefire_resource.macro import rq as macro
+
+url = None
+seen = {}
+
+
+def sample():
+    seen["working"] = macro.job_queue_working("default", redis_url=url)
+    seen["all_working"] = macro.job_queue_working(redis_url=url)
+"""
+
+_SAMPLE_UNDER_A_KEY_PREFIX = """
+import json
+import sys
+import time
+from datetime import datetime, timezone
+
+sys.path.insert(0, sys.argv[2])
+
+from redis import Redis
+from rq import Queue, SimpleWorker
+
+import job_that_samples
+from hirefire_resource.macro import rq as macro
+
+url = sys.argv[1]
+job_that_samples.url = url
+connection = Redis.from_url(url)
+queue = Queue("default", connection=connection)
+queue.enqueue(job_that_samples.sample)
+queue.enqueue_at(datetime.fromtimestamp(time.time() - 30, timezone.utc), "os.getpid")
+before = {
+    "size": macro.job_queue_size("default", redis_url=url),
+    "all_size": macro.job_queue_size(redis_url=url),
+    "latency": macro.job_queue_latency("default", redis_url=url),
+    "all_latency": macro.job_queue_latency(redis_url=url),
+}
+keys = sorted(key.decode() for key in connection.keys("*"))
+SimpleWorker([queue], connection=connection).work(burst=True, logging_level="WARNING")
+print(json.dumps({"before": before, "seen": job_that_samples.seen, "keys": keys}))
+"""
+
+
+@pytest.mark.parametrize("prefix", ["app", "{rq}"])
+def test_a_queue_is_sampled_under_the_key_prefix_that_rq_writes(prefix, tmp_path):
+    (tmp_path / "job_that_samples.py").write_text(_JOB_THAT_SAMPLES)
+    result = subprocess.run(
+        [sys.executable, "-c", _SAMPLE_UNDER_A_KEY_PREFIX, redis_url, str(tmp_path)],
+        env={**os.environ, "RQ_KEY_PREFIX": prefix},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    sampled = json.loads(result.stdout.splitlines()[-1])
+    written = prefix if RQ_MAJOR >= 3 else "rq"
+
+    assert sampled["keys"]
+    assert all(key.startswith(f"{written}:") for key in sampled["keys"])
+    before = sampled["before"]
+    assert (before["size"], before["all_size"]) == (2, 2)
+    assert 30 <= before["latency"] < 35
+    assert 30 <= before["all_latency"] < 35
+    assert sampled["seen"] == {"working": 1, "all_working": 1}
+
+
+def _jobs_under(prefix, count):
+    r = Redis.from_url(redis_url)
+    r.rpush(f"{prefix}:queue:default", *[f"{prefix}-job-{n}" for n in range(count)])
+    r.sadd(f"{prefix}:queues", f"{prefix}:queue:default")
+
+
+def _jobs_under_three_prefixes():
+    _jobs_under("rq", 1)
+    _jobs_under("app", 2)
+    _jobs_under("other", 3)
+
+
+def test_with_rq_imported_the_key_prefix_is_the_one_rq_resolved(monkeypatch):
+    monkeypatch.setattr(
+        sys.modules["rq.defaults"], "RQ_KEY_PREFIX", "app", raising=False
+    )
+    monkeypatch.setenv("RQ_KEY_PREFIX", "other")
+    _jobs_under_three_prefixes()
+
+    assert job_queue_size("default", redis_url=redis_url) == 2
+    assert job_queue_size(redis_url=redis_url) == 2
+
+
+def test_with_an_rq_imported_that_has_no_key_prefix_the_keys_are_under_rq(
+    monkeypatch,
+):
+    monkeypatch.delattr(sys.modules["rq.defaults"], "RQ_KEY_PREFIX", raising=False)
+    monkeypatch.setenv("RQ_KEY_PREFIX", "app")
+    _jobs_under_three_prefixes()
+
+    assert job_queue_size("default", redis_url=redis_url) == 1
+    assert job_queue_size(redis_url=redis_url) == 1
+
+
+def test_without_rq_imported_the_key_prefix_comes_from_the_environment(monkeypatch):
+    monkeypatch.delitem(sys.modules, "rq.defaults")
+    monkeypatch.setattr(macro, "_INSTALLED_RQ_READS_KEY_PREFIX", True)
+    monkeypatch.setenv("RQ_KEY_PREFIX", "app")
+    _jobs_under_three_prefixes()
+    Redis.from_url(redis_url).sadd("app:queues", "other:queue:default")
+
+    assert job_queue_size("default", redis_url=redis_url) == 2
+    assert job_queue_size(redis_url=redis_url) == 2
+
+
+@pytest.mark.parametrize("environment", [None, " "])
+def test_without_rq_imported_or_a_key_prefix_in_the_environment_the_keys_are_under_rq(
+    monkeypatch, environment
+):
+    monkeypatch.delitem(sys.modules, "rq.defaults")
+    monkeypatch.setattr(macro, "_INSTALLED_RQ_READS_KEY_PREFIX", True)
+    if environment is None:
+        monkeypatch.delenv("RQ_KEY_PREFIX", raising=False)
+    else:
+        monkeypatch.setenv("RQ_KEY_PREFIX", environment)
+    _jobs_under_three_prefixes()
+
+    assert job_queue_size("default", redis_url=redis_url) == 1
+
+
+def test_without_rq_imported_an_installed_rq_older_than_3_keeps_its_keys_under_rq(
+    monkeypatch,
+):
+    monkeypatch.delitem(sys.modules, "rq.defaults")
+    monkeypatch.setattr(macro, "_INSTALLED_RQ_READS_KEY_PREFIX", False)
+    monkeypatch.setenv("RQ_KEY_PREFIX", "app")
+    _jobs_under_three_prefixes()
+
+    assert job_queue_size("default", redis_url=redis_url) == 1
+
+
+def test_the_installed_rq_reads_the_key_prefix_from_version_3_on():
+    assert macro._installed_rq_reads_key_prefix() is (RQ_MAJOR >= 3)
+    assert macro._INSTALLED_RQ_READS_KEY_PREFIX is (RQ_MAJOR >= 3)
+
+
+@pytest.mark.parametrize(
+    ("installed", "reads"),
+    [
+        ("0.13.0", False),
+        ("1.16.2", False),
+        ("2.12.0", False),
+        ("3.0.0", True),
+        ("3.0.1", True),
+        ("10.0.0", True),
+    ],
+)
+def test_an_installed_rq_reads_the_key_prefix_by_its_version(
+    monkeypatch, installed, reads
+):
+    monkeypatch.setattr(macro, "version", lambda name: {"rq": installed}[name])
+
+    assert macro._installed_rq_reads_key_prefix() is reads
+
+
+def test_without_an_installed_rq_the_environment_decides(monkeypatch):
+    def missing(name):
+        raise PackageNotFoundError(name)
+
+    monkeypatch.setattr(macro, "version", missing)
+
+    assert macro._installed_rq_reads_key_prefix() is True

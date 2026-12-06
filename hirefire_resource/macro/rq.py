@@ -1,6 +1,8 @@
 import asyncio
+import sys
 import time
 from datetime import datetime
+from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
 import redis
@@ -62,17 +64,18 @@ def job_queue_latency(*queues: str, redis_url: str | None = None) -> float:
 
     redis_client = _open_redis(redis_url)
     try:
+        prefix = _key_prefix()
         queue_names = normalize_queues(*queues, allow_empty=True)
         if not queue_names:
-            queue_names = _registered_queue_names(redis_client)
+            queue_names = _registered_queue_names(redis_client, prefix)
 
         pipeline = redis_client.pipeline()
         current_time = time.time()
 
         for queue in queue_names:
-            pipeline.lindex(f"rq:queue:{queue}", 0)
+            pipeline.lindex(f"{prefix}:queue:{queue}", 0)
             pipeline.zrangebyscore(
-                f"rq:scheduled:{queue}",
+                f"{prefix}:scheduled:{queue}",
                 "-inf",
                 current_time,
                 withscores=True,
@@ -84,7 +87,7 @@ def job_queue_latency(*queues: str, redis_url: str | None = None) -> float:
 
         for job_id in job_ids[::2]:
             if job_id:
-                pipeline.hget(f"rq:job:{_as_str(job_id)}", "enqueued_at")
+                pipeline.hget(f"{prefix}:job:{_as_str(job_id)}", "enqueued_at")
 
         enqueued_at_times = pipeline.execute()
 
@@ -120,18 +123,19 @@ def job_queue_size(
 
     redis_client = _open_redis(redis_url)
     try:
+        prefix = _key_prefix()
         queue_names = normalize_queues(*queues, allow_empty=True)
         if not queue_names:
-            queue_names = _registered_queue_names(redis_client)
+            queue_names = _registered_queue_names(redis_client, prefix)
 
         pipeline = redis_client.pipeline()
         current_time = time.time()
 
         for queue in queue_names:
-            pipeline.llen(f"rq:queue:{queue}")
-            pipeline.zcount(f"rq:scheduled:{queue}", "-inf", current_time)
+            pipeline.llen(f"{prefix}:queue:{queue}")
+            pipeline.zcount(f"{prefix}:scheduled:{queue}", "-inf", current_time)
             if not skip_working:
-                _count_working(pipeline, queue, current_time)
+                _count_working(pipeline, prefix, queue, current_time)
 
         job_counts = pipeline.execute()
         return sum(job_counts)
@@ -152,15 +156,16 @@ def job_queue_working(*queues: str, redis_url: str | None = None) -> int:
 
     redis_client = _open_redis(redis_url)
     try:
+        prefix = _key_prefix()
         queue_names = normalize_queues(*queues, allow_empty=True)
         if not queue_names:
-            queue_names = _registered_queue_names(redis_client)
+            queue_names = _registered_queue_names(redis_client, prefix)
 
         pipeline = redis_client.pipeline()
         current_time = time.time()
 
         for queue in queue_names:
-            _count_working(pipeline, queue, current_time)
+            _count_working(pipeline, prefix, queue, current_time)
 
         return sum(pipeline.execute())
     finally:
@@ -171,19 +176,36 @@ async def async_job_queue_working(*queues: str, redis_url: str | None = None) ->
     return await asyncio.to_thread(job_queue_working, *queues, redis_url=redis_url)
 
 
-_QUEUE_KEY_PREFIX = "rq:queue:"
+def _installed_rq_reads_key_prefix() -> bool:
+    try:
+        return not version("rq").startswith(("0.", "1.", "2."))
+    except PackageNotFoundError:
+        return True
 
 
-def _count_working(pipeline: Any, queue: str, now: float) -> None:
-    pipeline.zcount(f"rq:wip:{queue}", f"({int(now)}", "+inf")
+_INSTALLED_RQ_READS_KEY_PREFIX = _installed_rq_reads_key_prefix()
 
 
-def _registered_queue_names(redis_client: redis.Redis) -> set[str]:
+def _key_prefix() -> str:
+    defaults = sys.modules.get("rq.defaults")
+    if defaults is not None:
+        return getattr(defaults, "RQ_KEY_PREFIX", "rq")
+    if not _INSTALLED_RQ_READS_KEY_PREFIX:
+        return "rq"
+    return env("RQ_KEY_PREFIX") or "rq"
+
+
+def _count_working(pipeline: Any, prefix: str, queue: str, now: float) -> None:
+    pipeline.zcount(f"{prefix}:wip:{queue}", f"({int(now)}", "+inf")
+
+
+def _registered_queue_names(redis_client: redis.Redis, prefix: str) -> set[str]:
+    queue_key_prefix = f"{prefix}:queue:"
     names: set[str] = set()
-    for key in redis_client.smembers("rq:queues"):
+    for key in redis_client.smembers(f"{prefix}:queues"):
         key_str = _as_str(key)
-        if key_str.startswith(_QUEUE_KEY_PREFIX):
-            names.add(key_str[len(_QUEUE_KEY_PREFIX) :])
+        if key_str.startswith(queue_key_prefix):
+            names.add(key_str[len(queue_key_prefix) :])
     return names
 
 
