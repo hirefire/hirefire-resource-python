@@ -1,5 +1,7 @@
+import io
 import time
 from unittest.mock import patch
+from wsgiref.util import FileWrapper
 
 import pytest
 from flask import Flask
@@ -8,6 +10,7 @@ from freezegun import freeze_time
 from hirefire_resource import HireFire
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.middleware.wsgi.flask import HireFireMiddleware
+from hirefire_resource.requests import Requests
 from tests.helpers import (  # noqa: F401
     STARTING,
     at,
@@ -164,6 +167,7 @@ def test_a_request_holds_its_slot_while_the_app_runs_it(client):
         response = client.get("/open")
 
     assert response.data.decode("utf-8") == "1000"
+    response.close()
     assert HireFire.configuration.requests.open_until() is None
 
 
@@ -187,3 +191,104 @@ def test_a_request_of_a_threaded_server_never_holds_its_process():
     HireFireMiddleware(app)({"wsgi.multithread": True}, None)
 
     assert seen == [None]
+
+
+SINGLE_THREADED = {"wsgi.multithread": False}
+
+
+def _open_until():
+    return HireFire.configuration.requests.open_until()
+
+
+def _streaming(environ, start_response):
+    yield b"a"
+    yield b"b"
+
+
+def test_a_streamed_response_holds_its_slot_until_the_server_closes_it():
+    with freeze_time(at(1000)):
+        result = HireFireMiddleware(_streaming)(dict(SINGLE_THREADED), None)
+
+    assert _open_until() == 1000
+    assert b"".join(result) == b"ab"
+    assert _open_until() == 1000
+
+    result.close()
+
+    assert _open_until() is None
+
+
+def test_a_streamed_response_closed_twice_frees_its_slot_once(monkeypatch):
+    finished = []
+    monkeypatch.setattr(Requests, "finish", lambda requests: finished.append(1))
+    result = HireFireMiddleware(_streaming)(dict(SINGLE_THREADED), None)
+
+    result.close()
+    result.close()
+
+    assert finished == [1]
+
+
+def test_the_close_of_the_app_runs_before_the_slot_is_freed():
+    seen = []
+
+    class Body:
+        def __iter__(self):
+            return iter([b"ok"])
+
+        def close(self):
+            seen.append(_open_until())
+
+    with freeze_time(at(1000)):
+        result = HireFireMiddleware(lambda environ, start: Body())(
+            dict(SINGLE_THREADED), None
+        )
+        result.close()
+
+    assert seen == [1000]
+    assert _open_until() is None
+
+
+def test_a_streamed_response_without_a_close_frees_its_slot_when_the_server_closes_it():
+    class Body:
+        def __iter__(self):
+            return iter([b"ok"])
+
+    result = HireFireMiddleware(lambda environ, start: Body())(
+        dict(SINGLE_THREADED), None
+    )
+    assert list(result) == [b"ok"]
+
+    result.close()
+
+    assert _open_until() is None
+
+
+@pytest.mark.parametrize("body", [[b"ok"], (b"ok",)])
+def test_a_list_or_tuple_is_passed_on_and_frees_its_slot_when_the_app_returns(body):
+    result = HireFireMiddleware(lambda environ, start: body)(
+        dict(SINGLE_THREADED), None
+    )
+
+    assert result is body
+    assert _open_until() is None
+
+
+def test_a_body_of_the_file_wrapper_of_the_server_is_passed_on_for_sendfile():
+    wrapped = FileWrapper(io.BytesIO(b"file"))
+    environ = {**SINGLE_THREADED, "wsgi.file_wrapper": FileWrapper}
+
+    result = HireFireMiddleware(lambda environ, start: wrapped)(environ, None)
+
+    assert result is wrapped
+    assert _open_until() is None
+
+
+def test_a_file_wrapper_that_is_no_class_does_not_stop_the_hold():
+    environ = {**SINGLE_THREADED, "wsgi.file_wrapper": lambda file, size=8192: file}
+
+    result = HireFireMiddleware(_streaming)(environ, None)
+
+    assert _open_until() is not None
+    result.close()
+    assert _open_until() is None

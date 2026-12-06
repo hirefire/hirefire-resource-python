@@ -1,14 +1,20 @@
+import io
+import pickle
 import time
 from unittest.mock import patch
+from wsgiref.util import FileWrapper
 
 import pytest
-from django.http import HttpResponse
-from django.test import Client, override_settings
+from django.core.handlers.wsgi import WSGIHandler
+from django.http import FileResponse, HttpResponse, StreamingHttpResponse
+from django.test import Client, RequestFactory, override_settings
 from django.urls import re_path
 from freezegun import freeze_time
 
 from hirefire_resource import HireFire
 from hirefire_resource.dispatcher import Dispatcher
+from hirefire_resource.middleware.wsgi.django import HireFireMiddleware
+from hirefire_resource.requests import Requests
 from tests.helpers import (  # noqa: F401
     STARTING,
     at,
@@ -29,8 +35,18 @@ def boom(request):
     raise RuntimeError("boom")
 
 
+def stream(request):
+    return StreamingHttpResponse(iter([b"a", b"b"]))
+
+
+def file(request):
+    return FileResponse(io.BytesIO(b"file"))
+
+
 urlpatterns = [
     re_path(r"^open$", open_until),
+    re_path(r"^stream$", stream),
+    re_path(r"^file$", file),
     re_path(r"^boom$", boom),
     re_path(r"^.*$", catch_all),
 ]
@@ -162,3 +178,96 @@ def test_a_request_of_a_threaded_server_never_holds_its_process(client):
     response = client.get("/open", **{"wsgi.multithread": True})
 
     assert response.content.decode("utf-8") == "None"
+
+
+def _served(path, **environ):
+    request = RequestFactory().get(path)
+    return WSGIHandler()({**request.environ, **environ}, lambda status, headers: None)
+
+
+def _open_until():
+    return HireFire.configuration.requests.open_until()
+
+
+def test_a_streaming_response_holds_its_slot_until_it_is_closed():
+    with freeze_time(at(1000)):
+        response = _served("/stream")
+
+    assert _open_until() == 1000
+    assert b"".join(response) == b"ab"
+    assert _open_until() == 1000
+
+    response.close()
+
+    assert _open_until() is None
+
+
+def test_a_streaming_response_closed_twice_frees_its_slot_once(monkeypatch):
+    finished = []
+    monkeypatch.setattr(Requests, "finish", lambda requests: finished.append(1))
+    response = _served("/stream")
+
+    response.close()
+    response.close()
+
+    assert finished == [1]
+
+
+def test_a_file_response_is_sent_through_the_file_wrapper_and_holds_its_slot_until_it_is_closed():
+    with freeze_time(at(1000)):
+        response = _served("/file", **{"wsgi.file_wrapper": FileWrapper})
+
+    assert isinstance(response, FileWrapper)
+    assert _open_until() == 1000
+
+    response.close()
+
+    assert _open_until() is None
+
+
+def test_a_plain_response_frees_its_slot_when_the_view_returns_and_can_be_pickled():
+    middleware = HireFireMiddleware(lambda request: HttpResponse("plain"))
+
+    response = middleware(RequestFactory().get("/"))
+
+    assert _open_until() is None
+    assert pickle.loads(pickle.dumps(response)).content == b"plain"
+
+
+class _ClosingBody:
+    def __init__(self):
+        self.closed = False
+
+    def __iter__(self):
+        return iter([b"a"])
+
+    def close(self):
+        self.closed = True
+
+
+def test_a_streaming_response_closes_what_the_view_returned_before_it_frees_its_slot(
+    monkeypatch,
+):
+    body = _ClosingBody()
+    closed_at_finish = []
+    monkeypatch.setattr(
+        Requests, "finish", lambda requests: closed_at_finish.append(body.closed)
+    )
+    middleware = HireFireMiddleware(lambda request: StreamingHttpResponse(body))
+    response = middleware(RequestFactory().get("/"))
+
+    response.close()
+
+    assert closed_at_finish == [True]
+
+
+def test_a_response_without_a_streaming_attribute_frees_its_slot_when_the_view_returns():
+    class Plain:
+        pass
+
+    middleware = HireFireMiddleware(lambda request: Plain())
+
+    response = middleware(RequestFactory().get("/"))
+
+    assert isinstance(response, Plain)
+    assert _open_until() is None

@@ -366,7 +366,11 @@ hirefire_resource.middleware.asgi.quart.HireFireMiddleware  (import from hirefir
 hirefire_resource.middleware.asgi.starlette.__all__ = ['HireFireMiddleware']
 hirefire_resource.middleware.asgi.starlette.HireFireMiddleware  (import from hirefire_resource.middleware.asgi)
 hirefire_resource.middleware.wsgi.Any  (import from typing)
+hirefire_resource.middleware.wsgi.Callable  (import from collections.abc)
+hirefire_resource.middleware.wsgi.Iterable  (import from collections.abc)
+hirefire_resource.middleware.wsgi.Iterator  (import from collections.abc)
 hirefire_resource.middleware.wsgi.Mapping  (import from collections.abc)
+hirefire_resource.middleware.wsgi.hold_until_closed(result: collections.abc.Iterable[bytes], environ: collections.abc.Mapping[str, typing.Any], finish: collections.abc.Callable[[], None]) -> collections.abc.Iterable[bytes] | None  function
 hirefire_resource.middleware.wsgi.presence  (import from hirefire_resource.identity)
 hirefire_resource.middleware.wsgi.request_start_from_environ(environ: collections.abc.Mapping[str, typing.Any]) -> str | None  function
 hirefire_resource.middleware.wsgi.django.__all__ = ['HireFireMiddleware']
@@ -385,6 +389,7 @@ hirefire_resource.middleware.wsgi.flask.HireFireMiddleware.__init__(self, app: A
 hirefire_resource.middleware.wsgi.flask.Iterable  (import from collections.abc)
 hirefire_resource.middleware.wsgi.flask.Mapping  (import from collections.abc)
 hirefire_resource.middleware.wsgi.flask.capacity  (import from hirefire_resource.requests)
+hirefire_resource.middleware.wsgi.flask.hold_until_closed  (import from hirefire_resource.middleware.wsgi)
 hirefire_resource.middleware.wsgi.flask.process_request_queue_time  (import from hirefire_resource.middleware)
 hirefire_resource.middleware.wsgi.flask.request_start_from_environ  (import from hirefire_resource.middleware.wsgi)
 hirefire_resource.once.Callable  (import from collections.abc)

@@ -1641,9 +1641,25 @@
         "from": "typing",
         "kind": "import"
       },
+      "Callable": {
+        "from": "collections.abc",
+        "kind": "import"
+      },
+      "Iterable": {
+        "from": "collections.abc",
+        "kind": "import"
+      },
+      "Iterator": {
+        "from": "collections.abc",
+        "kind": "import"
+      },
       "Mapping": {
         "from": "collections.abc",
         "kind": "import"
+      },
+      "hold_until_closed": {
+        "kind": "function",
+        "signature": "(result: collections.abc.Iterable[bytes], environ: collections.abc.Mapping[str, typing.Any], finish: collections.abc.Callable[[], None]) -> collections.abc.Iterable[bytes] | None"
       },
       "presence": {
         "from": "hirefire_resource.identity",
@@ -1725,6 +1741,10 @@
       },
       "capacity": {
         "from": "hirefire_resource.requests",
+        "kind": "import"
+      },
+      "hold_until_closed": {
+        "from": "hirefire_resource.middleware.wsgi",
         "kind": "import"
       },
       "process_request_queue_time": {
