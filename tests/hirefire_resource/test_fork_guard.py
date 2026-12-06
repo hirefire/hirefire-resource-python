@@ -1,5 +1,6 @@
 import logging
 import socket
+import ssl
 import threading
 import time
 from types import SimpleNamespace
@@ -123,14 +124,14 @@ def test_a_tls_context_is_made_and_a_handshake_done_while_the_guard_is_held(
 ):
     seen = []
 
-    class Context:
-        def wrap_socket(self, sock, server_hostname):
+    class Context(ssl.SSLContext):
+        def wrap_socket(self, sock, server_hostname=None, **options):
             seen.append(("handshake", _held_elsewhere()))
             return sock
 
     def tls_context():
         seen.append(("context", _held_elsewhere()))
-        return Context()
+        return Context(ssl.PROTOCOL_TLS_CLIENT)
 
     monkeypatch.setattr(Client, "_tls_context", staticmethod(tls_context))
     monkeypatch.setattr(
