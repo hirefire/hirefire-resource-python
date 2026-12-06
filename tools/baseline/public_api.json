@@ -312,7 +312,7 @@
           },
           "dyno": {
             "kind": "method",
-            "signature": "(self, name: str, sampler: collections.abc.Callable[[], float | collections.abc.Coroutine[Any, Any, float]] | None = None) -> None"
+            "signature": "(self, name: str, sampler: collections.abc.Callable[[], float | str | collections.abc.Coroutine[Any, Any, float | str]] | None = None) -> None"
           },
           "http_name": {
             "kind": "method",
@@ -333,6 +333,10 @@
           "prefork_web_handoff": {
             "kind": "method",
             "signature": "(self) -> bool"
+          },
+          "requests": {
+            "kind": "property",
+            "signature": "(self) -> hirefire_resource.requests.Requests"
           },
           "reset_after_fork": {
             "kind": "method",
@@ -398,6 +402,10 @@
       },
       "Once": {
         "from": "hirefire_resource.once",
+        "kind": "import"
+      },
+      "Requests": {
+        "from": "hirefire_resource.requests",
         "kind": "import"
       },
       "Sampler": {
@@ -496,7 +504,7 @@
       },
       "build": {
         "kind": "function",
-        "signature": "(data: dict[str, dict[str, dict[int, typing.Any]]], *, liveness: str | None, since: int | None, trace: dict[str, Any] | None, omitted: collections.abc.Callable[[str, str], None]) -> tuple[list[dict[str, typing.Any]], int | None]"
+        "signature": "(data: dict[str, dict[str, dict[int, typing.Any]]], *, liveness: str | None, since: int | None, trace: dict[str, Any] | None, omitted: collections.abc.Callable[[str, str], None], open_until: int | None = None) -> tuple[list[dict[str, typing.Any]], int | None]"
       },
       "rqt": {
         "from": "hirefire_resource.strategy",
@@ -775,6 +783,26 @@
       }
     }
   },
+  "hirefire_resource.fork_guard": {
+    "names": {
+      "Iterator": {
+        "from": "collections.abc",
+        "kind": "import"
+      },
+      "contextmanager": {
+        "from": "contextlib",
+        "kind": "import"
+      },
+      "held": {
+        "kind": "function",
+        "signature": "() -> collections.abc.Iterator[None]"
+      },
+      "install": {
+        "kind": "function",
+        "signature": "() -> None"
+      }
+    }
+  },
   "hirefire_resource.hirefire": {
     "names": {
       "Any": {
@@ -1021,6 +1049,10 @@
   },
   "hirefire_resource.log": {
     "names": {
+      "address": {
+        "kind": "function",
+        "signature": "(url: str) -> str"
+      },
       "env": {
         "from": "hirefire_resource.identity",
         "kind": "import"
@@ -1098,6 +1130,10 @@
       },
       "TypeVar": {
         "from": "typing",
+        "kind": "import"
+      },
+      "address": {
+        "from": "hirefire_resource.log",
         "kind": "import"
       },
       "after_sample_job_queues": {
@@ -1192,8 +1228,8 @@
         "from": "hirefire_resource.log",
         "kind": "import"
       },
-      "redact": {
-        "from": "hirefire_resource.log",
+      "rabbitmq_queue_missing": {
+        "from": "hirefire_resource.utility",
         "kind": "import"
       },
       "reinit_after_fork": {
@@ -1234,6 +1270,10 @@
         "from": "pika.exceptions",
         "kind": "import"
       },
+      "AMQPConnectionError": {
+        "from": "pika.exceptions",
+        "kind": "import"
+      },
       "Any": {
         "from": "typing",
         "kind": "import"
@@ -1261,6 +1301,10 @@
       "PIKA_AVAILABLE": {
         "kind": "constant",
         "value": "True"
+      },
+      "address": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
       },
       "after_sample_job_queues": {
         "kind": "function",
@@ -1314,8 +1358,8 @@
         "kind": "function",
         "signature": "() -> bool"
       },
-      "redact": {
-        "from": "hirefire_resource.log",
+      "rabbitmq_queue_missing": {
+        "from": "hirefire_resource.utility",
         "kind": "import"
       },
       "redis_tls_options": {
@@ -1353,6 +1397,10 @@
       "JQS": {
         "kind": "constant",
         "value": "'jqs'"
+      },
+      "address": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
       },
       "after_sample_job_queues": {
         "from": "hirefire_resource.plan.hooks",
@@ -1416,10 +1464,6 @@
       },
       "queues_required": {
         "from": "hirefire_resource.plan.hooks",
-        "kind": "import"
-      },
-      "redact": {
-        "from": "hirefire_resource.log",
         "kind": "import"
       },
       "redis_tls_options": {
@@ -1488,6 +1532,10 @@
       },
       "Callable": {
         "from": "collections.abc",
+        "kind": "import"
+      },
+      "HireFire": {
+        "from": "hirefire_resource.hirefire",
         "kind": "import"
       },
       "HireFireMiddleware": {
@@ -1608,6 +1656,10 @@
         "from": "typing",
         "kind": "import"
       },
+      "HireFire": {
+        "from": "hirefire_resource.hirefire",
+        "kind": "import"
+      },
       "HireFireMiddleware": {
         "bases": [],
         "kind": "class",
@@ -1617,6 +1669,10 @@
             "signature": "(self, get_response: Any) -> None"
           }
         }
+      },
+      "capacity": {
+        "from": "hirefire_resource.requests",
+        "kind": "import"
       },
       "process_request_queue_time": {
         "from": "hirefire_resource.middleware",
@@ -1637,6 +1693,10 @@
         "from": "typing",
         "kind": "import"
       },
+      "HireFire": {
+        "from": "hirefire_resource.hirefire",
+        "kind": "import"
+      },
       "HireFireMiddleware": {
         "bases": [],
         "kind": "class",
@@ -1653,6 +1713,10 @@
       },
       "Mapping": {
         "from": "collections.abc",
+        "kind": "import"
+      },
+      "capacity": {
+        "from": "hirefire_resource.requests",
         "kind": "import"
       },
       "process_request_queue_time": {
@@ -1991,6 +2055,56 @@
       }
     }
   },
+  "hirefire_resource.requests": {
+    "names": {
+      "Any": {
+        "from": "typing",
+        "kind": "import"
+      },
+      "Mapping": {
+        "from": "collections.abc",
+        "kind": "import"
+      },
+      "Requests": {
+        "bases": [],
+        "kind": "class",
+        "members": {
+          "TICK": {
+            "kind": "attribute",
+            "value": "1.0"
+          },
+          "__init__": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
+          "attend": {
+            "kind": "method",
+            "signature": "(self, loop: asyncio.events.AbstractEventLoop) -> None"
+          },
+          "finish": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
+          "open_until": {
+            "kind": "method",
+            "signature": "(self) -> int | None"
+          },
+          "reinit_after_fork": {
+            "kind": "method",
+            "signature": "(self) -> None"
+          },
+          "start": {
+            "kind": "method",
+            "signature": "(self, capacity: int | None) -> None"
+          }
+        }
+      },
+      "capacity": {
+        "kind": "function",
+        "signature": "(environ: collections.abc.Mapping[str, typing.Any]) -> int | None"
+      }
+    }
+  },
   "hirefire_resource.sample": {
     "names": {
       "coerce_sample": {
@@ -2266,11 +2380,11 @@
         "members": {
           "__init__": {
             "kind": "method",
-            "signature": "(self, name: str, sampler: collections.abc.Callable[[], float | collections.abc.Coroutine[typing.Any, typing.Any, float]]) -> None"
+            "signature": "(self, name: str, sampler: collections.abc.Callable[[], float | str | collections.abc.Coroutine[typing.Any, typing.Any, float | str]]) -> None"
           },
           "sample": {
             "kind": "method",
-            "signature": "(self) -> float"
+            "signature": "(self) -> float | str"
           }
         }
       },
@@ -2359,6 +2473,14 @@
       "normalize_queues": {
         "kind": "function",
         "signature": "(*queues: object, allow_empty: bool) -> set[str]"
+      },
+      "quote": {
+        "from": "hirefire_resource.log",
+        "kind": "import"
+      },
+      "rabbitmq_queue_missing": {
+        "kind": "function",
+        "signature": "(error: object, queue: str) -> bool"
       },
       "redis_tls_options": {
         "kind": "function",
