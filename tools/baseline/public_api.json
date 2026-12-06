@@ -2370,8 +2370,20 @@
   },
   "hirefire_resource.source.job_queue": {
     "names": {
+      "Any": {
+        "from": "typing",
+        "kind": "import"
+      },
+      "Callable": {
+        "from": "collections.abc",
+        "kind": "import"
+      },
       "Coroutine": {
         "from": "collections.abc",
+        "kind": "import"
+      },
+      "Future": {
+        "from": "concurrent.futures._base",
         "kind": "import"
       },
       "JobQueue": {
@@ -2390,6 +2402,14 @@
       },
       "Sampler": {
         "from": "collections.abc",
+        "kind": "import"
+      },
+      "ThreadPoolExecutor": {
+        "from": "concurrent.futures.thread",
+        "kind": "import"
+      },
+      "TypeVar": {
+        "from": "typing",
         "kind": "import"
       }
     }

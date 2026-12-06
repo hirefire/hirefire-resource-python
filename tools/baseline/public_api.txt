@@ -528,11 +528,16 @@ hirefire_resource.source.http.HTTP  class
 hirefire_resource.source.http.HTTP.__init__(self, name: str, buffer: hirefire_resource.buffer.Buffer) -> None  method
 hirefire_resource.source.http.HTTP.sample(self, request_queue_time: int) -> None  method
 hirefire_resource.source.http.RQT = 'rqt'  constant
+hirefire_resource.source.job_queue.Any  (import from typing)
+hirefire_resource.source.job_queue.Callable  (import from collections.abc)
 hirefire_resource.source.job_queue.Coroutine  (import from collections.abc)
+hirefire_resource.source.job_queue.Future  (import from concurrent.futures._base)
 hirefire_resource.source.job_queue.JobQueue  class
 hirefire_resource.source.job_queue.JobQueue.__init__(self, name: str, sampler: collections.abc.Callable[[], float | str | collections.abc.Coroutine[typing.Any, typing.Any, float | str]]) -> None  method
 hirefire_resource.source.job_queue.JobQueue.sample(self) -> float | str  method
 hirefire_resource.source.job_queue.Sampler  (import from collections.abc)
+hirefire_resource.source.job_queue.ThreadPoolExecutor  (import from concurrent.futures.thread)
+hirefire_resource.source.job_queue.TypeVar  (import from typing)
 hirefire_resource.source.job_queues.Iterator  (import from collections.abc)
 hirefire_resource.source.job_queues.JobQueue  (import from hirefire_resource.source.job_queue)
 hirefire_resource.source.job_queues.JobQueues  class
