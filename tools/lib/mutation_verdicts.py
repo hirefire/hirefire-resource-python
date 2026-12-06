@@ -9,6 +9,11 @@ TRUTH = "every caller tests the truth value"
 WATCH = "only a watch reads the flag, and a watch starts after a fork has set it"
 CONNECTION = "the value is read only while the client holds a connection, and opening one sets it"
 MEMORY = "the line only lets go of a session that nothing asks again"
+STARTED = (
+    "the count is read only after a start has set a capacity, and a start raises it "
+    "to one at least"
+)
+FULL = "the second is read only while every slot is taken, which takes a start, and a start sets it"
 
 EQUIVALENT: list[tuple[str, str, str, str, str]] = [
     (
@@ -166,6 +171,41 @@ EQUIVALENT: list[tuple[str, str, str, str, str]] = [
         "eta < earliest",
         r"`<` to `<=`",
         "an eta equal to the earliest one assigns the same value",
+    ),
+    (
+        "macro/celery.py",
+        "",
+        "_DUE_SCAN_LIMIT = 1000",
+        r"`1000` to `1001`",
+        "the scan reads one task and then 100 at a time, so it stops after the same "
+        "1001 tasks with either limit",
+    ),
+    (
+        "macro/celery.py",
+        "_held_task_queue",
+        "count=1",
+        r"`1` to `2`",
+        "the pattern is anchored to the start, so it matches once at most",
+    ),
+    ("utility.py", "rabbitmq_queue_missing", "return False", r"return None", TRUTH),
+    ("requests.py", "__init__", "self._most = 0", r"`0` to `1`", STARTED),
+    ("requests.py", "reinit_after_fork", "self._most = 0", r"`0` to `1`", STARTED),
+    ("requests.py", "__init__", "self._open_second", r"delete", FULL),
+    ("requests.py", "reinit_after_fork", "self._open_second = None", r"delete", FULL),
+    (
+        "requests.py",
+        "finish",
+        "self._open_second = int(time.time())",
+        r"delete",
+        "a finish frees a slot, so the second is not read before the next start sets it",
+    ),
+    (
+        "requests.py",
+        "reinit_after_fork",
+        "self._capacity = None",
+        r"delete",
+        "the capacity is one or unknown, so a process with no request running is not "
+        "full, and the next start sets the capacity",
     ),
 ]
 ACCEPTED: list[tuple[str, str, str, str, str]] = [
