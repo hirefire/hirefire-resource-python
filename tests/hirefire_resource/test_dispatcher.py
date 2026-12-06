@@ -3069,6 +3069,18 @@ def test_abandoning_inherited_state_stops_reporting_and_empties_the_buffer():
     dispatcher.stop()
 
 
+@mocketize
+def test_abandoning_inherited_state_ends_a_loop_of_the_inherited_session_that_still_runs():
+    stub_lease()
+    dispatcher = configure_web_only()
+    assert dispatcher.start()
+    session = dispatcher._session
+
+    dispatcher.abandon_inherited_state()
+
+    assert session.join(5)
+
+
 def test_a_failure_while_abandoning_inherited_state_is_logged_and_does_not_raise(
     caplog,
 ):
