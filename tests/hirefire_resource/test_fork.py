@@ -670,3 +670,48 @@ def test_a_parent_that_waits_for_its_children_looks_once_per_tick_on_a_daemon_th
 
     assert [thread.daemon for thread in watch] == [True]
     assert looks[2] - looks[0] >= 0.09
+
+
+def fork_below(depth, report):
+    if depth:
+        return fork_below(depth - 1, report)
+    return fork_and_report(report)
+
+
+def fork_from_module(name, report, depth=0):
+    namespace = {"__name__": name, "fork_below": fork_below, "depth": depth}
+    exec("def fork(report):\n    return fork_below(depth, report)\n", namespace)
+    return namespace["fork"](report)
+
+
+@pytest.mark.parametrize("module", ["rq.worker", "billiard.popen_fork"])
+def test_a_fork_that_rq_or_a_celery_pool_makes_is_no_handover(web_process, module):
+    session = web_process._session
+
+    report = fork_from_module(module, HireFire.configuration.dispatcher.running)
+
+    assert report == "False"
+    assert web_process.running()
+    assert web_process._session is session
+    assert handoff_threads() == []
+
+
+def test_a_fork_far_below_a_frame_of_rq_is_still_no_handover(web_process):
+    report = fork_from_module(
+        "rq.worker", HireFire.configuration.dispatcher.running, depth=64
+    )
+
+    assert report == "False"
+    assert web_process.running()
+
+
+@pytest.mark.parametrize("module", ["rq", "rqueue", "billiards.pool", "app.rq.worker"])
+def test_a_fork_from_a_module_that_only_resembles_a_job_forker_is_a_handover(
+    web_process, module
+):
+    session = web_process._session
+
+    report = fork_from_module(module, HireFire.configuration.dispatcher.running)
+
+    assert report == "True"
+    assert web_process._session is not session

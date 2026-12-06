@@ -1,6 +1,7 @@
 import os
 import threading
 import time
+import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -43,6 +44,8 @@ class HireFire:
         try:
             if not cls.configuration.prefork_web_handoff():
                 return
+            if _forked_for_a_job():
+                return
 
             with cls._handoff_lock:
                 cls.configuration.stop_dispatcher(flush=False)
@@ -65,7 +68,11 @@ class HireFire:
             configuration = cls.configuration
             configuration.unlock_after_fork()
             configuration.dispatcher.abandon_inherited_state()
-            if configuration.prefork_web_handoff() and configuration.token:
+            if (
+                configuration.prefork_web_handoff()
+                and configuration.token
+                and not _forked_for_a_job()
+            ):
                 configuration.dispatcher.start()
         except Exception as error:
             safe_log(
@@ -149,6 +156,16 @@ class HireFire:
         except ChildProcessError:
             return False
         return True
+
+
+_JOB_FORKERS = ("rq.", "billiard.")
+
+
+def _forked_for_a_job() -> bool:
+    return any(
+        str(frame.f_globals.get("__name__", "")).startswith(_JOB_FORKERS)
+        for frame, _line in traceback.walk_stack(None)
+    )
 
 
 HireFire.install_fork_hooks()

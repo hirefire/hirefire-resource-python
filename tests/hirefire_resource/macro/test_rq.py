@@ -11,7 +11,7 @@ import rq
 from freezegun import freeze_time
 from redis import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
-from rq import Queue, SimpleWorker
+from rq import Queue, SimpleWorker, Worker
 from rq.registry import StartedJobRegistry
 
 from hirefire_resource import HireFire, plan
@@ -26,7 +26,11 @@ from hirefire_resource.macro.rq import (
     job_queue_size,
     job_queue_working,
 )
-from tests.helpers import missing_public_names, sample_plan
+from tests.helpers import (  # noqa: F401
+    missing_public_names,
+    sample_plan,
+    set_HIREFIRE_TOKEN,
+)
 
 redis_url = f"redis://127.0.0.1:{os.environ.get('REDIS_PORT', '6379')}/0"
 queue_name = "default"
@@ -948,3 +952,25 @@ def test_without_an_installed_rq_the_environment_decides(monkeypatch):
     monkeypatch.setattr(macro, "version", missing)
 
     assert macro._installed_rq_reads_key_prefix() is True
+
+
+@pytest.mark.filterwarnings(
+    "ignore:This process .* is multi-threaded:DeprecationWarning"
+)
+def test_a_job_that_rq_forks_for_in_a_web_process_leaves_its_dispatcher_running(
+    monkeypatch, set_HIREFIRE_TOKEN
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    monkeypatch.setenv("HIREFIRE_DATA_URL", "http://127.0.0.1:9")
+    HireFire.boot()
+    dispatcher = HireFire.configuration.dispatcher
+    session = dispatcher._session
+    connection = Redis.from_url(redis_url)
+    queue = Queue("default", connection=connection)
+    job = queue.enqueue("os.getpid")
+
+    Worker([queue], connection=connection).work(burst=True, logging_level="WARNING")
+
+    assert job.get_status(refresh=True) == "finished"
+    assert dispatcher.running()
+    assert dispatcher._session is session
