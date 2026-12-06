@@ -145,6 +145,20 @@ EQUIVALENT: list[tuple[str, str, str, str, str]] = [
         "a space follows the parenthesis, and split drops it",
     ),
     (
+        "log.py",
+        "_hide_credentials",
+        "if stop < 0 else",
+        r"`<` to `<=`|`0` to `1`",
+        "the search for the @ starts after the ://, so a place that it finds is never 0",
+    ),
+    (
+        "source/job_queue.py",
+        "shutdown",
+        "def shutdown(",
+        r"`False` to `True`|`True` to `False`",
+        "the shutdown of the pool does nothing, so it never reads its arguments",
+    ),
+    (
         "macro/rq.py",
         "job_queue_latency",
         "num=1",
