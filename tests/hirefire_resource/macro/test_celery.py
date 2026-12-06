@@ -1134,6 +1134,16 @@ def test_a_task_without_a_due_time_counts_as_due_now():
     assert client.reads == [(-1, -1)]
 
 
+def test_a_task_whose_due_time_cannot_be_read_counts_as_due_now():
+    client = _RedisList([_stamped(-9), '{"headers": {"run_at": "not a time"}}'])
+
+    latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
+
+    _assert_float_seconds(latency)
+    assert latency == 0
+    assert client.reads == [(-1, -1)]
+
+
 def test_a_task_due_in_this_very_second_counts_as_due(monkeypatch):
     monkeypatch.setattr(celery_macro, "time", SimpleNamespace(time=lambda: 1000.0))
     client = _RedisList(
