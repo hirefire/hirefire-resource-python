@@ -169,8 +169,21 @@ def test_format_error_strips_url_userinfo():
         ("redis://:p/ss@host:6379/0", "redis://***@host:6379/0"),
         ("rediss://:pa@ss@host:6379", "rediss://***@host:6379"),
         ("amqp://guest:gu%40est@host//", "amqp://***@host//"),
-        ("redis://:pa?ss@host:6379/0", "redis://***@host:6379/0"),
-        ("redis://:pa#ss@host:6379/0", "redis://***@host:6379/0"),
+        ("redis://:pa?ss@host:6379/0", "redis://***"),
+        ("redis://:pa#ss@host:6379/0", "redis://***"),
+        ("redis://host:6379/0?password=secret", "redis://host:6379/0?***"),
+        ("redis://host:6379/0#secret", "redis://host:6379/0#***"),
+        (
+            "rediss://user:secret@host:6380/0?password=other&ssl_cert_reqs=none",
+            "rediss://***@host:6380/0?***",
+        ),
+        (
+            "postgres://host/app?password=secret failed",
+            "postgres://host/app?*** failed",
+        ),
+        ("redis://host:6379/0?password=p@ss", "redis://***"),
+        ("redis://?password=secret", "redis://?***"),
+        ("what? who@host", "what? who@host"),
         ("no reply from redis://host:6379/0", "no reply from redis://host:6379/0"),
         ("http://host/path failed for a@b", "http://host/path failed for a@b"),
         ("://user:secret@host", "://***@host"),
@@ -182,10 +195,10 @@ def test_format_error_hides_the_credentials_of_a_url_and_nothing_else(text, expe
     assert format_error(RuntimeError(text)) == f"RuntimeError: {expected}"
 
 
-def test_format_error_hides_a_url_up_to_its_last_at_sign():
+def test_format_error_hides_all_of_a_url_with_an_at_sign_after_its_query():
     error = RuntimeError("redis://host:6379/0?name=a@b failed")
 
-    assert format_error(error) == "RuntimeError: redis://***@b failed"
+    assert format_error(error) == "RuntimeError: redis://*** failed"
 
 
 def test_format_error_names_the_class_of_an_error_whose_text_cannot_be_built():
@@ -308,7 +321,7 @@ def test_the_verbose_lines_are_off_without_the_variable(monkeypatch):
             "rediss://***@redis.example:6380/1",
         ),
         ("redis://:secret@host/0?password=other#x", "redis://***@host/0"),
-        ("redis://:pa?ss#wo@host/0", "redis://***@host/0"),
+        ("redis://:pa?ss#wo@host/0", "redis://***"),
         ("redis://host/0?password=secret", "redis://host/0"),
         ("redis://host\n:6379", "redis://host\\n:6379"),
     ],

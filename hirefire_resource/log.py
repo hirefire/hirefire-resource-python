@@ -9,6 +9,7 @@ fork_guard.install()
 
 _RUN = re.compile(r"[^ \t\n\v\f\r]+")
 _QUERY = re.compile(r"[?#].*", re.S)
+_QUERY_START = re.compile(r"[?#]")
 
 
 def redact(text: str) -> str:
@@ -22,10 +23,16 @@ def address(url: str) -> str:
 def _hide_credentials(run: re.Match[str]) -> str:
     text = run.group()
     start = text.find("://")
-    stop = text.rfind("@")
-    if start >= 0 and stop >= start + 3:
-        return f"{text[: start + 3]}***{text[stop:]}"
-    return text
+    if start < 0:
+        return text
+    rest = start + 3
+    query = _QUERY_START.search(text, rest)
+    end = query.start() if query else len(text)
+    if "@" in text[end:]:
+        return f"{text[:rest]}***"
+    stop = text.rfind("@", rest)
+    head = text[:end] if stop < 0 else f"{text[:rest]}***{text[stop:end]}"
+    return f"{head}{text[end]}***" if query else head
 
 
 def quote(value: object) -> str:
