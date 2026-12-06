@@ -1,10 +1,15 @@
 import logging
+import socket
 import threading
 import time
-from unittest.mock import patch
+from types import SimpleNamespace
+from urllib.parse import urlparse
 
+import pytest
+
+from hirefire_resource import client as client_module
 from hirefire_resource import fork_guard, plan
-from hirefire_resource.client import Client
+from hirefire_resource.client import Client, Deadline
 from hirefire_resource.log import safe_log
 from tests.helpers import fork_and_report
 
@@ -73,16 +78,70 @@ def test_the_child_of_a_fork_has_a_free_guard_and_the_parent_gets_it_back():
     assert not _held_elsewhere()
 
 
-def test_a_connection_is_opened_while_the_guard_is_held():
+def test_a_name_is_looked_up_while_the_guard_is_held(monkeypatch):
     seen = []
 
-    def open_held(self, uri, deadline):
+    def getaddrinfo(*arguments, **options):
         seen.append(_held_elsewhere())
+        raise OSError("no lookup")
 
-    with patch.object(Client, "_open_held", open_held):
-        Client.__new__(Client)._open(None, None)
+    monkeypatch.setattr(client_module.socket, "getaddrinfo", getaddrinfo)
 
+    with pytest.raises(OSError, match="no lookup"):
+        Client._connect("hirefire.example", 443, Deadline(5))
     assert seen == [True]
+
+
+def test_a_tcp_connect_does_not_hold_a_fork_back(monkeypatch):
+    seen = []
+
+    class Socket:
+        def __init__(self, *arguments):
+            pass
+
+        def settimeout(self, seconds):
+            pass
+
+        def connect(self, address):
+            seen.append(_held_elsewhere())
+            raise ConnectionRefusedError("refused")
+
+        def close(self):
+            pass
+
+    address = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 443))
+    monkeypatch.setattr(client_module.socket, "getaddrinfo", lambda *a, **o: [address])
+    monkeypatch.setattr(client_module.socket, "socket", Socket)
+
+    with pytest.raises(ConnectionRefusedError):
+        Client.__new__(Client)._open(urlparse("http://hirefire.example"), Deadline(5))
+    assert seen == [False]
+
+
+def test_a_tls_context_is_made_and_a_handshake_done_while_the_guard_is_held(
+    monkeypatch,
+):
+    seen = []
+
+    class Context:
+        def wrap_socket(self, sock, server_hostname):
+            seen.append(("handshake", _held_elsewhere()))
+            return sock
+
+    def tls_context():
+        seen.append(("context", _held_elsewhere()))
+        return Context()
+
+    monkeypatch.setattr(Client, "_tls_context", staticmethod(tls_context))
+    monkeypatch.setattr(
+        Client,
+        "_connect",
+        staticmethod(lambda *a: SimpleNamespace(settimeout=lambda seconds: None)),
+    )
+
+    Client.__new__(Client)._open(urlparse("https://hirefire.example"), Deadline(5))
+
+    assert seen == [("context", True), ("handshake", True)]
 
 
 def test_a_macro_is_imported_while_the_guard_is_held(monkeypatch):

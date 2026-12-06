@@ -266,17 +266,12 @@ class Client:
         return self._connection
 
     def _open(self, uri: ParseResult, deadline: Deadline) -> http.client.HTTPConnection:
-        with fork_guard.held():
-            return self._open_held(uri, deadline)
-
-    def _open_held(
-        self, uri: ParseResult, deadline: Deadline
-    ) -> http.client.HTTPConnection:
         host = cast(str, uri.hostname)
         context = None
         connection = http.client.HTTPConnection(host, uri.port)
         if uri.scheme == "https":
-            context = self._tls_context()
+            with fork_guard.held():
+                context = self._tls_context()
             connection = http.client.HTTPSConnection(host, uri.port, context=context)
         connection.auto_open = 0
 
@@ -284,7 +279,8 @@ class Client:
         if context is not None:
             try:
                 deadline.apply(sock)
-                sock = context.wrap_socket(sock, server_hostname=host)
+                with fork_guard.held():
+                    sock = context.wrap_socket(sock, server_hostname=host)
             except BaseException:
                 sock.close()
                 raise
@@ -293,10 +289,10 @@ class Client:
 
     @staticmethod
     def _connect(host: str, port: int, deadline: Deadline) -> socket.socket:
+        with fork_guard.held():
+            addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         failure = OSError(f"No address found for {host}.")
-        for family, kind, protocol, _name, address in socket.getaddrinfo(
-            host, port, type=socket.SOCK_STREAM
-        ):
+        for family, kind, protocol, _name, address in addresses:
             sock = socket.socket(family, kind, protocol)
             try:
                 deadline.apply(sock)
