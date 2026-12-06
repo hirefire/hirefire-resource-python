@@ -2,7 +2,10 @@ import json
 import logging
 import re
 
+from hirefire_resource import fork_guard
 from hirefire_resource.identity import env
+
+fork_guard.install()
 
 _RUN = re.compile(r"[^ \t\n\v\f\r]+")
 _QUERY = re.compile(r"[?#].*", re.S)
@@ -52,12 +55,13 @@ def verbose() -> bool:
 
 def safe_log(logger: object, level: str, message: str) -> None:
     try:
-        if isinstance(logger, logging.Logger) and not logger.hasHandlers():
-            _print(logger, level, message)
-            return
-        method = getattr(logger, level, None)
-        if callable(method):
-            method(message)
+        with fork_guard.held():
+            if isinstance(logger, logging.Logger) and not logger.hasHandlers():
+                _print(logger, level, message)
+                return
+            method = getattr(logger, level, None)
+            if callable(method):
+                method(message)
     except Exception:
         pass
 

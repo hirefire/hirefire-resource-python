@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from hirefire_resource import fork_guard
 from hirefire_resource.log import format_error, quote, safe_log
 
 ADAPTERS = {
@@ -27,7 +28,8 @@ def load_macro(adapter: str) -> Any:
         return None
     if adapter not in _import_errors:
         try:
-            return importlib.import_module(ADAPTERS[adapter])
+            with fork_guard.held():
+                return importlib.import_module(ADAPTERS[adapter])
         except Exception as error:
             _import_errors[adapter] = error
     return _import_errors[adapter]

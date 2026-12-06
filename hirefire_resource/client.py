@@ -12,6 +12,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import ParseResult, urlparse
 
+from hirefire_resource import fork_guard
 from hirefire_resource.errors import RequestError
 from hirefire_resource.version import VERSION
 
@@ -265,6 +266,12 @@ class Client:
         return self._connection
 
     def _open(self, uri: ParseResult, deadline: Deadline) -> http.client.HTTPConnection:
+        with fork_guard.held():
+            return self._open_held(uri, deadline)
+
+    def _open_held(
+        self, uri: ParseResult, deadline: Deadline
+    ) -> http.client.HTTPConnection:
         host = cast(str, uri.hostname)
         context = None
         connection = http.client.HTTPConnection(host, uri.port)
