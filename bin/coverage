@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import coverage
+
+ROOT = Path(__file__).resolve().parent.parent
+LINE_FLOOR = 98.0
+BRANCH_FLOOR = 95.0
+COVERAGE_INI = (
+    "[run]\nbranch = true\nrelative_files = true\npatch = _exit\ncore = ctrace\n"
+)
+
+
+def clean_env(**extra):
+    env = dict(os.environ)
+    env.pop("FORCE_COLOR", None)
+    env.update(extra)
+    return env
+
+
+def select_envs():
+    output = subprocess.run(
+        ["tox", "-l"],
+        cwd=ROOT,
+        env=clean_env(),
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    chosen = {}
+    order = []
+    for line in output.splitlines():
+        name = line.strip()
+        if not name or "-" not in name:
+            continue
+        py, factor = name.split("-", 1)
+        if factor not in chosen:
+            order.append(factor)
+            chosen[factor] = (py, name)
+        elif py > chosen[factor][0]:
+            chosen[factor] = (py, name)
+    return [chosen[factor][1] for factor in order]
+
+
+def source_files():
+    return sorted(
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "hirefire_resource").rglob("*.py")
+    )
+
+
+def main():
+    subprocess.run([str(ROOT / "bin" / "services"), "up"], cwd=ROOT, check=True)
+    envs = select_envs()
+
+    with tempfile.TemporaryDirectory(prefix="hirefire-cov-") as tmp:
+        tmp_dir = Path(tmp)
+        config = tmp_dir / "coverage.ini"
+        config.write_text(COVERAGE_INI)
+
+        dist = tmp_dir / "dist"
+        subprocess.run(
+            ["poetry", "build", "--format", "sdist", "--output", str(dist)],
+            cwd=ROOT,
+            env=clean_env(),
+            check=True,
+        )
+        sdist = str(next(dist.glob("*.tar.gz")))
+
+        data_files = []
+        for env_name in envs:
+            data = tmp_dir / f"{env_name}.coverage"
+            print(f"\n--- {env_name} ---", flush=True)
+            subprocess.run(
+                [
+                    "tox",
+                    "-e",
+                    env_name,
+                    "--installpkg",
+                    sdist,
+                    "-x",
+                    "testenv.pass_env+=PYTEST_ADDOPTS,COVERAGE_FILE",
+                ],
+                cwd=ROOT,
+                env=clean_env(
+                    COVERAGE_FILE=str(data),
+                    PYTEST_ADDOPTS=f"--cov-branch --cov-config={config}",
+                ),
+                check=True,
+            )
+            data_files.append(data)
+
+        merged = tmp_dir / "merged.coverage"
+        combined = coverage.Coverage(data_file=str(merged), config_file=str(config))
+        combined.combine([str(path) for path in data_files], keep=True)
+        combined.save()
+
+        report = tmp_dir / "coverage.json"
+        cov = coverage.Coverage(data_file=str(merged), config_file=str(config))
+        cov.load()
+        cov.json_report(outfile=str(report), include=["hirefire_resource/*"])
+        raw = json.loads(report.read_text())
+
+    print(f"\n{'file':<48} {'lines':>7} {'branches':>9}  missing")
+    for name in source_files():
+        entry = raw["files"].get(name)
+        if entry is None:
+            print(f"{name:<48} {'-':>7} {'-':>9}  not measured")
+            continue
+        summary = entry["summary"]
+        line_pct = (
+            100.0 * summary["covered_lines"] / summary["num_statements"]
+            if summary["num_statements"]
+            else 100.0
+        )
+        branch_pct = (
+            100.0 * summary["covered_branches"] / summary["num_branches"]
+            if summary["num_branches"]
+            else 100.0
+        )
+        missing = ",".join(str(line) for line in entry["missing_lines"][:12])
+        if len(entry["missing_lines"]) > 12:
+            missing += ",..."
+        print(f"{name:<48} {line_pct:>6.2f}% {branch_pct:>8.2f}%  {missing}")
+
+    totals = raw["totals"]
+    line_total = round(100.0 * totals["covered_lines"] / totals["num_statements"], 2)
+    branch_total = round(100.0 * totals["covered_branches"] / totals["num_branches"], 2)
+    print(
+        f"TOTAL lines {totals['covered_lines']}/{totals['num_statements']} "
+        f"({line_total}%), branches {totals['covered_branches']}/"
+        f"{totals['num_branches']} ({branch_total}%), {len(envs)} envs"
+    )
+    if line_total < LINE_FLOOR or branch_total < BRANCH_FLOOR:
+        sys.exit(
+            f"coverage is below the floor of {LINE_FLOOR}% of lines "
+            f"and {BRANCH_FLOOR}% of branches"
+        )
+
+
+if __name__ == "__main__":
+    main()

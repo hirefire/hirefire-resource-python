@@ -24,3 +24,8 @@ def check():
 def format():
     sh("poetry run ruff check --fix .")
     sh("poetry run ruff format .")
+
+
+@task
+def coverage():
+    sh("poetry run python bin/coverage")
