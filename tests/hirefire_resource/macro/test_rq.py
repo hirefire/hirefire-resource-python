@@ -43,8 +43,11 @@ def test_library_loaded_is_true_when_rq_package_is_imported():
 
 @pytest.fixture(autouse=True)
 def clear_redis():
-    r = Redis.from_url(redis_url)
-    r.flushdb()
+    client = Redis.from_url(redis_url)
+    try:
+        client.flushdb()
+    finally:
+        client.close()
 
 
 def test_job_queue_latency_default_redis_url():
@@ -1043,3 +1046,73 @@ def test_resolve_redis_url_treats_blank_explicit_url_as_unset_and_strips_whitesp
 
     assert _resolve_redis_url("   ") == "redis://from-env/0"
     assert _resolve_redis_url("  redis://explicit/1  ") == "redis://explicit/1"
+
+
+def test_plan_connection_options_empty_without_env():
+    assert macro.plan_connection_options() == {}
+
+
+def test_plan_connection_options_prefer_hirefire_rq_url(monkeypatch):
+    monkeypatch.setenv("HIREFIRE_RQ_URL", "redis://hf/1")
+    assert macro.plan_connection_options() == {"redis_url": "redis://hf/1"}
+
+
+def test_plan_connection_options_ignore_blank(monkeypatch):
+    monkeypatch.setenv("HIREFIRE_RQ_URL", "   ")
+    assert macro.plan_connection_options() == {}
+
+
+def test_plan_options_allowlist_skip_working_for_jqs():
+    options = macro.plan_options(
+        "jqs", {"skip_working": True, "redis_url": "redis://other/0"}
+    )
+
+    assert options == {"skip_working": True}
+
+
+def test_plan_options_keep_a_false_skip_working():
+    assert macro.plan_options("jqs", {"skip_working": False}) == {"skip_working": False}
+
+
+def test_plan_options_drop_a_non_boolean_skip_working():
+    assert macro.plan_options("jqs", {"skip_working": "true"}) == {}
+    assert macro.plan_options("jqs", {"skip_working": 1}) == {}
+    assert macro.plan_options("jqs", {"skip_working": None}) == {}
+    assert macro.plan_options("jqs", None) == {}
+
+
+def test_plan_options_jql_never_receives_skip_working():
+    assert macro.plan_options("jql", {"skip_working": True}) == {}
+
+
+def test_sample_wave_hooks_default_to_noops():
+    from hirefire_resource.plan import hooks
+
+    assert macro.before_sample_job_queues is hooks.before_sample_job_queues
+    assert macro.after_sample_job_queues is hooks.after_sample_job_queues
+    assert macro.reinit_after_fork is hooks.reinit_after_fork
+    assert macro.before_sample_job_queues() is None
+    assert macro.after_sample_job_queues("token") is None
+    assert macro.reinit_after_fork() is None
+
+
+def test_the_macro_takes_the_strategies_and_options_the_server_sends():
+    assert macro.supports_plan_strategy("jqs") is True
+    assert macro.supports_plan_strategy("jql") is True
+    assert macro.queues_required() is False
+    assert hasattr(macro, "job_queue_working") is True
+    assert macro.plan_options("jqs", {"skip_working": True}) == {"skip_working": True}
+    assert macro.plan_options("jqs", {}) == {}
+    assert macro.plan_options("jql", {"skip_working": True}) == {}
+
+
+def test_plan_source_is_the_url_a_plan_sample_reads_without_its_credentials(
+    monkeypatch,
+):
+    monkeypatch.setenv("REDIS_URL", "redis://user:secret@env-host:6379/2")
+
+    assert macro.plan_source() == "redis://***@env-host:6379/2"
+    assert macro.plan_source(redis_url="redis://hf/1") == "redis://hf/1"
+    assert macro.plan_source(redis_url="redis://hf/1?password=secret") == (
+        "redis://hf/1"
+    )

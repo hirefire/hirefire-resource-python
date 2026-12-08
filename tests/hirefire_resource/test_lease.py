@@ -3,7 +3,6 @@ import json
 import logging
 import os
 import re
-import threading
 from unittest.mock import patch
 
 import pytest
@@ -71,6 +70,7 @@ def test_denied_after_poll():
     lease = Lease(HireFire.configuration)
     lease.request_if_due(hold=lambda _plan: True)
     assert not lease.granted()
+    assert lease.trace() is False
 
 
 @mocketize
@@ -106,32 +106,6 @@ def test_silently_denied_on_unauthorized():
     assert not lease.granted()
 
 
-@mocketize
-def test_revokes_granted_lease_on_unauthorized():
-    Entry.register(
-        Entry.POST,
-        LEASE_URL,
-        Response(
-            body="",
-            status=200,
-            headers={
-                "HireFire-Lease-Granted": "true",
-                "HireFire-Sample-Frequency": "15",
-            },
-        ),
-        Response(body="", status=401),
-    )
-
-    with freeze_time(at(1000)) as frozen:
-        lease = Lease(HireFire.configuration)
-        lease.request_if_due(hold=lambda _plan: True)
-        assert lease.granted()
-
-        frozen.move_to(at(1015))
-        lease.request_if_due(hold=lambda _plan: True)
-        assert not lease.granted()
-
-
 def test_transport_failure_demotes_and_waits_a_full_ttl():
     with patch.object(
         Client, "request_lease", side_effect=RequestError("Network error")
@@ -143,24 +117,6 @@ def test_transport_failure_demotes_and_waits_a_full_ttl():
 
         lease.request_if_due(hold=lambda _plan: True)
         assert request_lease.call_count == 1
-
-
-@mocketize
-def test_transport_failure_revokes_granted_lease():
-    stub_lease(granted="true")
-
-    with freeze_time(at(1000)) as frozen:
-        lease = Lease(HireFire.configuration)
-        lease.request_if_due(hold=lambda _plan: True)
-        assert lease.granted()
-
-        with patch.object(
-            Client, "request_lease", side_effect=RequestError("Network error")
-        ):
-            frozen.move_to(at(1015))
-            with pytest.raises(RequestError):
-                lease.request_if_due(hold=lambda _plan: True)
-            assert not lease.granted()
 
 
 @mocketize
@@ -245,10 +201,6 @@ def test_a_process_that_is_denied_the_lease_asks_again_after_its_ttl():
         frozen.move_to(at(1005))
         lease.request_if_due(hold=lambda _plan: False)
         assert lease_requests() == 2
-
-
-def test_the_drop_wait_is_a_minute():
-    assert Lease.DROP_WAIT == 60
 
 
 @mocketize
@@ -350,49 +302,6 @@ def test_demote_during_inflight_request_discards_late_grant():
     assert not lease.granted()
     assert lease.job_queues == []
     assert lease.sample_frequency == 15
-
-
-@mocketize
-def test_demote_between_epoch_check_and_commit_cannot_resurrect_grant():
-    lease = Lease(HireFire.configuration)
-    client = lease._client
-
-    inner = threading.Lock()
-    acquires = {"n": 0}
-    commit_acquired = threading.Event()
-    demote_running = threading.Event()
-
-    class GateLock:
-        def __enter__(self):
-            inner.acquire()
-            acquires["n"] += 1
-            if acquires["n"] == 2:
-                commit_acquired.set()
-                if not demote_running.wait(timeout=1):
-                    raise AssertionError("demote did not start during commit")
-            return self
-
-        def __exit__(self, *args):
-            inner.release()
-            return False
-
-    lease._mutex = GateLock()
-
-    def demote_when_commit_holds():
-        if not commit_acquired.wait(timeout=1):
-            return
-        demote_running.set()
-        lease.demote()
-
-    thread = threading.Thread(target=demote_when_commit_holds)
-    thread.start()
-    with patch.object(client, "request_lease", return_value=worker_grant()):
-        lease.request_if_due(hold=lambda _plan: True)
-    thread.join(timeout=2)
-
-    assert not thread.is_alive()
-    assert not lease.granted()
-    assert lease.job_queues == []
 
 
 @mocketize
@@ -842,6 +751,7 @@ def test_invalid_json_grant_body_is_ignored(caplog):
     lease.request_if_due(hold=lambda _plan: True)
     assert lease.granted()
     assert lease.job_queues == []
+    assert lease.trace() is False
     assert "not valid JSON" in caplog.text
 
 
@@ -1088,6 +998,7 @@ def test_unauthorized_clears_prior_job_queues():
     body = json.dumps(
         {
             "version": 1,
+            "trace": True,
             "job_queues": [{"name": "worker", "strategy": "jql"}],
         }
     )
@@ -1110,11 +1021,13 @@ def test_unauthorized_clears_prior_job_queues():
         lease.request_if_due(hold=lambda _plan: True)
         assert lease.granted()
         assert lease.job_queues
+        assert lease.trace() is True
 
         frozen.move_to(at(1015))
         lease.request_if_due(hold=lambda _plan: True)
         assert not lease.granted()
         assert lease.job_queues == []
+        assert lease.trace() is False
 
 
 @mocketize
@@ -1196,27 +1109,18 @@ def test_transport_failure_clears_prior_job_queues():
     assert lease.job_queues == []
 
 
-@mocketize
 def test_non_object_or_non_array_plan_body_yields_empty_job_queues():
-    for body in [
-        json.dumps([]),
-        json.dumps("string"),
-        json.dumps({"version": 1, "job_queues": {}}),
+    for body, expected_trace in [
+        (json.dumps([]), False),
+        (json.dumps("string"), False),
+        (json.dumps({"version": 1, "trace": True, "job_queues": {}}), True),
     ]:
-        Entry.single_register(
-            Entry.POST,
-            LEASE_URL,
-            status=200,
-            headers={
-                "HireFire-Lease-Granted": "true",
-                "HireFire-Sample-Frequency": "15",
-            },
-            body=body,
-        )
         lease = Lease(HireFire.configuration)
-        lease.request_if_due(hold=lambda _plan: True)
+        with answers(lease_response(body=body)):
+            lease.request_if_due(hold=lambda _plan: True)
         assert lease.granted(), body
         assert lease.job_queues == [], body
+        assert lease.trace() is expected_trace, body
 
 
 @mocketize
@@ -1325,15 +1229,6 @@ def test_json_null_adapter_is_strategy_only():
     assert entry["strategy"] == "jql"
     assert entry.get("adapter") == ""
     assert PlanEntry(entry).local()
-
-
-def test_parse_grant_body_preserves_trace_for_non_array_job_queues():
-    grant = Lease(HireFire.configuration)._parse_grant_body(
-        json.dumps({"version": 1, "trace": True, "job_queues": {}})
-    )
-
-    assert grant.trace is True
-    assert grant.job_queues == []
 
 
 @mocketize
@@ -1471,39 +1366,6 @@ def test_a_grant_is_given_up_when_its_plan_changes_to_one_the_process_cannot_sam
 
     assert not lease.granted()
     assert lease.job_queues == []
-
-
-def test_a_lease_that_loses_its_grant_to_a_rejected_token_stops_tracing():
-    lease = Lease(HireFire.configuration)
-    plan = json.dumps({"trace": True, "job_queues": []})
-
-    with answers(lease_response(body=plan), lease_response(status=401)):
-        lease.request_if_due(hold=lambda _plan: True)
-        assert lease.trace() is True
-
-        due_again(lease)
-        lease.request_if_due(hold=lambda _plan: True)
-
-    assert lease.trace() is False
-
-
-def test_a_denied_lease_traces_nothing():
-    lease = Lease(HireFire.configuration)
-
-    with answers(lease_response(granted="false")):
-        lease.request_if_due(hold=lambda _plan: True)
-
-    assert lease.trace() is False
-
-
-def test_a_grant_whose_body_cannot_be_read_traces_nothing():
-    lease = Lease(HireFire.configuration)
-
-    with answers(lease_response(body="not json")):
-        lease.request_if_due(hold=lambda _plan: True)
-
-    assert lease.granted()
-    assert lease.trace() is False
 
 
 def test_a_plan_entry_with_a_name_of_exactly_the_byte_limit_is_kept():

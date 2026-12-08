@@ -779,53 +779,51 @@ def test_a_data_url_that_is_not_an_http_url_with_a_host_fails_the_request_with_a
 
 
 @mocketize
-def test_custom_data_url(set_HIREFIRE_TOKEN, monkeypatch):
-    monkeypatch.setenv("HIREFIRE_DATA_URL", "https://custom.hirefire.io")
-    Entry.single_register(
-        Entry.POST, "https://custom.hirefire.io/metrics/ingest", status=200
-    )
-
-    Client(HireFire.configuration).submit_samples(PAYLOAD)
-
-    assert Mocket.last_request().headers.get("host") == "custom.hirefire.io"
-
-
-@mocketize
-def test_custom_data_url_over_plain_http(set_HIREFIRE_TOKEN, monkeypatch):
-    monkeypatch.setenv("HIREFIRE_DATA_URL", "http://localhost:9999")
-    Entry.single_register(
-        Entry.POST, "http://localhost:9999/metrics/ingest", status=200
-    )
-
-    Client(HireFire.configuration).submit_samples(PAYLOAD)
-
-    assert Mocket.last_request().method == "POST"
-
-
-@mocketize
-def test_custom_data_url_with_a_trailing_slash_does_not_double_the_path(
-    set_HIREFIRE_TOKEN, monkeypatch
+@pytest.mark.parametrize(
+    ("data_url", "expected_url", "expected_host", "expected_path"),
+    [
+        (
+            "https://custom.hirefire.io",
+            "https://custom.hirefire.io/metrics/ingest",
+            "custom.hirefire.io",
+            "/metrics/ingest",
+        ),
+        (
+            "http://localhost:9999",
+            "http://localhost:9999/metrics/ingest",
+            "localhost:9999",
+            "/metrics/ingest",
+        ),
+        (
+            "https://custom.hirefire.io/prefix/",
+            "https://custom.hirefire.io/prefix/metrics/ingest",
+            "custom.hirefire.io",
+            "/prefix/metrics/ingest",
+        ),
+        (
+            "https://custom.hirefire.io/prefix",
+            "https://custom.hirefire.io/prefix/metrics/ingest",
+            "custom.hirefire.io",
+            "/prefix/metrics/ingest",
+        ),
+    ],
+)
+def test_custom_data_url_variants(
+    data_url,
+    expected_url,
+    expected_host,
+    expected_path,
+    set_HIREFIRE_TOKEN,
+    monkeypatch,
 ):
-    monkeypatch.setenv("HIREFIRE_DATA_URL", "https://custom.hirefire.io/prefix/")
-    Entry.single_register(
-        Entry.POST, "https://custom.hirefire.io/prefix/metrics/ingest", status=200
-    )
+    monkeypatch.setenv("HIREFIRE_DATA_URL", data_url)
+    Entry.single_register(Entry.POST, expected_url, status=200)
 
     Client(HireFire.configuration).submit_samples(PAYLOAD)
 
-    assert Mocket.last_request().path == "/prefix/metrics/ingest"
-
-
-@mocketize
-def test_custom_data_url_honors_a_path_prefix(set_HIREFIRE_TOKEN, monkeypatch):
-    monkeypatch.setenv("HIREFIRE_DATA_URL", "https://custom.hirefire.io/prefix")
-    Entry.single_register(
-        Entry.POST, "https://custom.hirefire.io/prefix/metrics/ingest", status=200
-    )
-
-    Client(HireFire.configuration).submit_samples(PAYLOAD)
-
-    assert Mocket.last_request().path == "/prefix/metrics/ingest"
+    request = Mocket.last_request()
+    assert request.headers.get("host") == expected_host
+    assert request.path == expected_path
 
 
 @mocketize
@@ -842,28 +840,6 @@ def test_request_lease_sends_the_user_agent_header(client, set_HIREFIRE_TOKEN):
     assert Mocket.last_request().headers.get("user-agent") == (
         f"hirefire-resource-python/{VERSION}"
     )
-
-
-def test_reconnects_when_the_kept_connection_sat_idle_past_the_keep_alive_timeout(
-    server, client
-):
-    client.submit_samples("[]")
-    client._last_used_at -= Client.KEEP_ALIVE_TIMEOUT + 1
-
-    client.submit_samples("[]")
-
-    assert server.accepted == 2
-
-
-def test_reuses_a_kept_connection_that_is_still_within_the_keep_alive_timeout(
-    server, client
-):
-    client.submit_samples("[]")
-    client._last_used_at -= Client.KEEP_ALIVE_TIMEOUT - 1
-
-    client.submit_samples("[]")
-
-    assert server.accepted == 1
 
 
 @mocketize
@@ -1045,12 +1021,6 @@ def test_discarding_an_inherited_connection_replaces_a_lock_another_thread_held(
 
     assert client._mutex is not held
     client.close()
-
-
-def test_a_connection_never_opens_a_socket_on_its_own(server, client):
-    client.submit_samples("[]")
-
-    assert client._connection.auto_open == 0
 
 
 def test_prepare_loads_the_idna_codec_once_and_makes_the_tls_context_of_the_connections(

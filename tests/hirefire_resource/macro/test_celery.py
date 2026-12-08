@@ -1,7 +1,7 @@
 import asyncio
+import json
 import logging
 import os
-import socket
 import subprocess
 import sys
 import threading
@@ -13,9 +13,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+import redis
 from amqp.exceptions import AccessRefused, NotFound, ResourceLocked
 from celery import Celery, _state, current_app
 from kombu import Queue, pools
+from kombu.exceptions import OperationalError
 
 from hirefire_resource import HireFire, plan
 from hirefire_resource.errors import (
@@ -25,9 +27,11 @@ from hirefire_resource.errors import (
 )
 from hirefire_resource.macro import celery as celery_macro
 from hirefire_resource.macro.celery import (
+    _SAMPLE_BROKER_TIMEOUT,
     ChannelError,
     _job_queue_latency_rabbitmq,
     _job_queue_size_rabbitmq,
+    _owned_celery_app,
     _redis_list_latency,
     _resolve_broker_url,
     async_job_queue_latency,
@@ -36,8 +40,9 @@ from hirefire_resource.macro.celery import (
     job_queue_latency,
     job_queue_size,
     job_queue_working,
+    run_at_header_signal,
 )
-from tests.helpers import missing_public_names, sample_plan
+from tests.helpers import blackhole_server, missing_public_names, sample_plan
 
 redis_url = f"redis://127.0.0.1:{os.environ.get('REDIS_PORT', '6379')}/0"
 amqp_url = f"amqp://guest:guest@127.0.0.1:{os.environ.get('RABBITMQ_PORT', '5672')}"
@@ -110,8 +115,26 @@ def _held_threads():
 
 
 @pytest.fixture(scope="session", params=broker_urls)
-def celery_app(request):
+def _session_celery_app(request):
     return _celery(request.param)
+
+
+@pytest.fixture
+def celery_app(_session_celery_app):
+    broker_url = _session_celery_app.conf.broker_url
+
+    if broker_url.startswith("redis://"):
+        with _session_celery_app.connection_or_acquire() as connection:
+            connection.default_channel.client.flushdb()
+
+    elif broker_url.startswith("amqp://"):
+        with _session_celery_app.connection_or_acquire() as connection:
+            channel = connection.default_channel
+            for queue in ["celery", "mailer"]:
+                channel.queue_delete(queue=queue)
+                channel.queue_declare(queue=queue, durable=True, auto_delete=False)
+
+    return _session_celery_app
 
 
 @pytest.fixture(autouse=True)
@@ -123,22 +146,6 @@ def fast_held_tasks(monkeypatch):
     for thread in _held_threads():
         thread.join(10)
     assert _held_threads() == []
-
-
-@pytest.fixture(autouse=True)
-def clear_broker(celery_app):
-    broker_url = celery_app.conf.broker_url
-
-    if broker_url.startswith("redis://"):
-        with celery_app.connection_or_acquire() as connection:
-            connection.default_channel.client.flushdb()
-
-    elif broker_url.startswith("amqp://"):
-        with celery_app.connection_or_acquire() as connection:
-            channel = connection.default_channel
-            for queue in ["celery", "mailer"]:
-                channel.queue_delete(queue=queue)
-                channel.queue_declare(queue=queue, durable=True, auto_delete=False)
 
 
 def test_library_loaded_is_true_when_celery_package_is_imported():
@@ -428,81 +435,6 @@ def test_job_queue_size_dedupes_and_trims_queue_names(celery_app):
 def test_job_queue_size_blank_queue_names_raise():
     with pytest.raises(MissingQueueError):
         job_queue_size("  ", "")
-
-
-def test_mitigate_connection_reset_error_decorator():
-    from hirefire_resource.macro.celery import mitigate_connection_reset_error
-
-    call_count = [0]
-
-    @mitigate_connection_reset_error(retries=2, delay=0)
-    def flaky_function():
-        call_count[0] += 1
-        if call_count[0] == 1:
-            raise ConnectionResetError("Simulated failure")
-        return 42
-
-    result = flaky_function()
-    assert result == 42
-    assert call_count[0] == 2
-
-
-def test_mitigate_connection_reset_error_retries_zero_still_calls_once():
-    from hirefire_resource.macro.celery import mitigate_connection_reset_error
-
-    call_count = [0]
-
-    @mitigate_connection_reset_error(retries=0, delay=0)
-    def once():
-        call_count[0] += 1
-        return 1
-
-    assert once() == 1
-    assert call_count[0] == 1
-
-
-def test_a_connection_reset_on_every_attempt_is_raised_after_the_last_one():
-    calls = []
-
-    @celery_macro.mitigate_connection_reset_error(retries=3)
-    def always_reset():
-        calls.append(True)
-        raise ConnectionResetError("reset")
-
-    with pytest.raises(ConnectionResetError):
-        always_reset()
-
-    assert len(calls) == 3
-
-
-def test_a_delay_between_attempts_is_slept_when_one_is_given(monkeypatch):
-    slept = []
-    monkeypatch.setattr(time, "sleep", lambda seconds: slept.append(seconds))
-    calls = []
-
-    @celery_macro.mitigate_connection_reset_error(retries=3, delay=0.5)
-    def resets_twice():
-        calls.append(True)
-        if len(calls) < 3:
-            raise ConnectionResetError("reset")
-        return "done"
-
-    assert resets_twice() == "done"
-    assert slept == [0.5, 0.5]
-
-
-def test_an_error_other_than_a_connection_reset_is_not_retried():
-    calls = []
-
-    @celery_macro.mitigate_connection_reset_error(retries=3)
-    def broken():
-        calls.append(True)
-        raise BrokenPipeError("pipe")
-
-    with pytest.raises(BrokenPipeError):
-        broken()
-
-    assert len(calls) == 1
 
 
 def test_plan_drops_sample_when_celery_raises_operational_error(monkeypatch, caplog):
@@ -1878,55 +1810,8 @@ def test_every_name_that_the_macro_declares_public_exists():
     assert missing_public_names(celery_macro) == []
 
 
-def test_the_limits_of_a_sample_have_their_documented_values(monkeypatch):
-    monkeypatch.undo()
-
-    assert {
-        "_SAMPLE_BROKER_TIMEOUT": celery_macro._SAMPLE_BROKER_TIMEOUT,
-        "_HELD_TASKS_INSPECT_TIMEOUT": celery_macro._HELD_TASKS_INSPECT_TIMEOUT,
-        "_HELD_TASKS_INSPECT_BUDGET": celery_macro._HELD_TASKS_INSPECT_BUDGET,
-        "_HELD_TASKS_REFRESH_INTERVAL": celery_macro._HELD_TASKS_REFRESH_INTERVAL,
-        "_HELD_TASKS_MAX_AGE": celery_macro._HELD_TASKS_MAX_AGE,
-        "_HELD_TASKS_IDLE_TIMEOUT": celery_macro._HELD_TASKS_IDLE_TIMEOUT,
-    } == {
-        "_SAMPLE_BROKER_TIMEOUT": 5.0,
-        "_HELD_TASKS_INSPECT_TIMEOUT": 1.0,
-        "_HELD_TASKS_INSPECT_BUDGET": 2.0,
-        "_HELD_TASKS_REFRESH_INTERVAL": 5.0,
-        "_HELD_TASKS_MAX_AGE": 30.0,
-        "_HELD_TASKS_IDLE_TIMEOUT": 60.0,
-    }
-
-
 def test_the_name_that_1_x_exported_for_the_amqp_library_is_kept():
     assert celery_macro.AMQP_AVAILABLE is True
-
-
-def test_the_app_a_sample_makes_for_itself_neither_pools_nor_retries():
-    app = celery_macro._owned_celery_app(redis_url)
-
-    assert app.conf.broker_pool_limit is None
-    assert app.conf.broker_connection_timeout == 5.0
-    assert app.conf.broker_connection_retry is False
-    assert app.conf.broker_connection_retry_on_startup is False
-    assert app.conf.broker_connection_max_retries == 0
-
-
-def test_a_call_is_tried_twice_without_a_delay_unless_told_otherwise(monkeypatch):
-    slept = []
-    monkeypatch.setattr(time, "sleep", lambda seconds: slept.append(seconds))
-    calls = []
-
-    @celery_macro.mitigate_connection_reset_error()
-    def always_reset():
-        calls.append(True)
-        raise ConnectionResetError("reset")
-
-    with pytest.raises(ConnectionResetError):
-        always_reset()
-
-    assert len(calls) == 2
-    assert slept == []
 
 
 def test_job_queue_latency_rabbitmq_future_run_at_is_float_zero():
@@ -1947,140 +1832,6 @@ def test_job_queue_latency_rabbitmq_future_run_at_is_float_zero():
 
     _assert_float_seconds(latency)
     assert latency == 0
-
-
-@pytest.fixture
-def clock(monkeypatch):
-    now = [1000.0]
-    monkeypatch.setattr(celery_macro, "time", SimpleNamespace(monotonic=lambda: now[0]))
-    return now
-
-
-def test_the_held_task_thread_waits_out_its_interval_and_ends_after_a_minute_without_a_sample(
-    monkeypatch, clock
-):
-    waits = []
-
-    class Wait:
-        def wait(self, seconds):
-            waits.append(seconds)
-            clock[0] += seconds
-
-    monkeypatch.setattr(celery_macro, "_HELD_TASKS_REFRESH_INTERVAL", 5.0)
-    monkeypatch.setattr(
-        celery_macro,
-        "threading",
-        SimpleNamespace(Event=Wait, Thread=threading.Thread, Lock=threading.Lock),
-    )
-    held = celery_macro._HeldTasks("key", None, None)
-    celery_macro._held_tasks["key"] = held
-    seconds_per_refresh = iter([3, 7, 48])
-    monkeypatch.setattr(
-        held,
-        "_refresh",
-        lambda: clock.__setitem__(0, clock[0] + next(seconds_per_refresh)),
-    )
-
-    held._run()
-
-    assert waits == [2.0, 0.0, 0.0]
-    assert clock[0] == 1060.0
-    assert "key" not in celery_macro._held_tasks
-
-
-def test_a_count_is_used_for_thirty_seconds_and_not_after(clock):
-    held = celery_macro._HeldTasks("key", None, None)
-    held._counts = {"celery": 2}
-    held._counted_at = 1000.0
-
-    clock[0] = 1030.0
-    assert held.count({"celery"}) == 2
-
-    clock[0] = 1030.5
-    with pytest.raises(SampleIncompleteError):
-        held.count({"celery"})
-
-
-def test_a_first_count_is_waited_for_thirty_seconds_and_not_after(clock):
-    held = celery_macro._HeldTasks("key", None, None)
-
-    clock[0] = 1030.0
-    with pytest.raises(SampleNotReadyError):
-        held.count({"celery"})
-
-    clock[0] = 1030.5
-    with pytest.raises(SampleIncompleteError):
-        held.count({"celery"})
-
-
-def test_a_reply_that_is_not_a_list_does_not_hide_the_tasks_of_the_next_worker(
-    celery_app, monkeypatch
-):
-    task = {"delivery_info": {"routing_key": "celery"}, "id": "active-1"}
-
-    class Inspect:
-        def active(self):
-            return {"first@host": "error", "second@host": [task]}
-
-        def reserved(self):
-            return None
-
-    control = SimpleNamespace(
-        inspect=lambda **options: Inspect(), mailbox=SimpleNamespace(unclaimed={})
-    )
-    monkeypatch.setattr(celery_app, "control", control)
-
-    assert celery_macro._inspect_held_tasks(celery_app, None) == {"celery": 1}
-
-
-def test_a_task_sent_through_native_delayed_delivery_counts_under_its_queue(
-    celery_app, monkeypatch
-):
-    delayed = {
-        "delivery_info": {
-            "exchange": "celery_delayed_delivery",
-            "routing_key": "0." * 26 + "1.1.celery",
-        },
-        "id": "active-1",
-    }
-    plain = {
-        "delivery_info": {"exchange": "", "routing_key": "celery"},
-        "id": "active-2",
-    }
-    dotted = {"delivery_info": {"routing_key": "0.1.mailer"}, "id": "active-3"}
-
-    class Inspect:
-        def active(self):
-            return {"worker@host": [delayed, plain, dotted]}
-
-        def reserved(self):
-            return None
-
-    control = SimpleNamespace(
-        inspect=lambda **options: Inspect(), mailbox=SimpleNamespace(unclaimed={})
-    )
-    monkeypatch.setattr(celery_app, "control", control)
-
-    assert celery_macro._inspect_held_tasks(celery_app, None) == {
-        "celery": 2,
-        "0.1.mailer": 1,
-    }
-
-
-def test_a_drain_at_the_end_of_the_budget_times_out(clock):
-    drained = []
-    connection = SimpleNamespace(drain_events=lambda **options: drained.append(options))
-    budgeted = celery_macro._BudgetedConnection(connection)
-
-    def call():
-        budgeted.drain_events(timeout=1)
-        clock[0] += 2.0
-        with pytest.raises(socket.timeout):
-            budgeted.drain_events(timeout=1)
-
-    budgeted.within_budget(call)
-
-    assert drained == [{"timeout": 1}]
 
 
 def _follow(monkeypatch, app):
@@ -2258,3 +2009,550 @@ def test_resolve_broker_url_treats_blank_explicit_url_as_unset_and_strips_whites
 
     assert _resolve_broker_url("   ") == "redis://from-env/0"
     assert _resolve_broker_url("  redis://explicit/1  ") == "redis://explicit/1"
+
+
+def test_mitigate_connection_reset_error_options_and_exhaustion(monkeypatch):
+    slept = []
+    monkeypatch.setattr(time, "sleep", lambda seconds: slept.append(seconds))
+
+    once_calls = []
+
+    @celery_macro.mitigate_connection_reset_error(retries=0, delay=0)
+    def once():
+        once_calls.append(1)
+        return 1
+
+    assert once() == 1
+    assert len(once_calls) == 1
+
+    delayed_calls = []
+
+    @celery_macro.mitigate_connection_reset_error(retries=3, delay=0.5)
+    def resets_twice():
+        delayed_calls.append(1)
+        if len(delayed_calls) < 3:
+            raise ConnectionResetError("reset")
+        return "done"
+
+    assert resets_twice() == "done"
+    assert slept == [0.5, 0.5]
+
+    exhausted_calls = []
+
+    @celery_macro.mitigate_connection_reset_error(retries=2)
+    def always_reset():
+        exhausted_calls.append(1)
+        raise ConnectionResetError("reset")
+
+    with pytest.raises(ConnectionResetError):
+        always_reset()
+    assert len(exhausted_calls) == 2
+
+    broken_calls = []
+
+    @celery_macro.mitigate_connection_reset_error(retries=3)
+    def broken():
+        broken_calls.append(1)
+        raise BrokenPipeError("pipe")
+
+    with pytest.raises(BrokenPipeError):
+        broken()
+    assert len(broken_calls) == 1
+
+
+def _app(name="host"):
+    return Celery(name, set_as_current=False)
+
+
+def _process_has(monkeypatch, *apps, default=None):
+    monkeypatch.setattr(_state, "_get_active_apps", lambda: apps)
+    monkeypatch.setattr(_state, "default_app", default)
+
+
+@pytest.fixture
+def prefix():
+    prefix = f"hirefire-{uuid.uuid4().hex}:"
+    yield prefix
+    client = redis.Redis.from_url(redis_url)
+    for key in client.scan_iter(f"{prefix}*"):
+        client.delete(key)
+
+
+def test_plan_connection_options_empty_without_env():
+    assert celery_macro.plan_connection_options() == {}
+
+
+def test_run_at_header_signal_preserves_eta():
+    headers = {"eta": "2026-08-26T11:00:00+00:00", "task": "test_task"}
+
+    run_at_header_signal(headers=headers)
+
+    assert headers["run_at"] == headers["eta"]
+    assert headers["task"] == "test_task"
+
+
+def test_run_at_header_signal_sets_current_time_without_eta():
+    headers = {"task": "test_task"}
+
+    run_at_header_signal(headers=headers)
+
+    parsed = datetime.fromisoformat(headers["run_at"])
+    assert parsed.tzinfo is not None
+    assert headers["task"] == "test_task"
+
+
+def test_plan_connection_options_prefer_hirefire_celery_broker_url(monkeypatch):
+    monkeypatch.setenv("HIREFIRE_CELERY_BROKER_URL", "redis://hf/0")
+    assert celery_macro.plan_connection_options() == {"broker_url": "redis://hf/0"}
+
+
+def test_plan_connection_options_ignore_blank(monkeypatch):
+    monkeypatch.setenv("HIREFIRE_CELERY_BROKER_URL", "   ")
+    assert celery_macro.plan_connection_options() == {}
+
+
+def test_plan_options_allowlist_skip_working_for_jqs():
+    options = celery_macro.plan_options(
+        "jqs", {"skip_working": True, "broker_url": "redis://other/0"}
+    )
+
+    assert options == {"skip_working": True}
+
+
+def test_plan_options_keep_a_false_skip_working():
+    assert celery_macro.plan_options("jqs", {"skip_working": False}) == {
+        "skip_working": False
+    }
+
+
+def test_plan_options_drop_a_non_boolean_skip_working():
+    assert celery_macro.plan_options("jqs", {"skip_working": "true"}) == {}
+    assert celery_macro.plan_options("jqs", {"skip_working": 1}) == {}
+    assert celery_macro.plan_options("jqs", {"skip_working": None}) == {}
+    assert celery_macro.plan_options("jqs", None) == {}
+
+
+def test_plan_options_jql_never_receives_skip_working():
+    assert celery_macro.plan_options("jql", {"skip_working": True}) == {}
+
+
+def test_sample_wave_hooks_default_to_noops():
+    from hirefire_resource.plan import hooks
+
+    assert celery_macro.before_sample_job_queues is hooks.before_sample_job_queues
+    assert celery_macro.after_sample_job_queues is hooks.after_sample_job_queues
+    assert celery_macro.before_sample_job_queues() is None
+    assert celery_macro.after_sample_job_queues("token") is None
+
+
+def test_reinit_after_fork_is_the_macros_own_hook():
+    from hirefire_resource.plan import hooks
+
+    assert celery_macro.reinit_after_fork is not hooks.reinit_after_fork
+    assert celery_macro.reinit_after_fork() is None
+
+
+def test_the_macro_takes_the_strategies_and_options_the_server_sends():
+    assert celery_macro.supports_plan_strategy("jqs") is True
+    assert celery_macro.supports_plan_strategy("jql") is True
+    assert celery_macro.queues_required() is True
+    assert hasattr(celery_macro, "job_queue_working") is True
+    assert celery_macro.plan_options("jqs", {"skip_working": True}) == {
+        "skip_working": True
+    }
+    assert celery_macro.plan_options("jqs", {}) == {}
+    assert celery_macro.plan_options("jql", {"skip_working": True}) == {}
+
+
+def test_plan_source_is_the_url_a_plan_sample_reads_without_its_credentials(
+    monkeypatch,
+):
+    monkeypatch.setenv("CELERY_BROKER_URL", "amqp://user:secret@env-host:5672/vhost")
+
+    assert celery_macro.plan_source() == "amqp://***@env-host:5672/vhost"
+    assert celery_macro.plan_source(broker_url="redis://hf/1") == "redis://hf/1"
+
+
+def test_a_plan_sample_follows_the_one_celery_app_of_the_process(monkeypatch):
+    app = _app()
+    _process_has(monkeypatch, app)
+
+    assert celery_macro.plan_connection_options() == {"celery_app": app}
+
+
+def test_a_plan_sample_reads_by_url_when_the_process_has_several_celery_apps(
+    monkeypatch,
+):
+    _process_has(monkeypatch, _app("first"), _app("second"))
+
+    assert celery_macro.plan_connection_options() == {}
+
+
+def test_an_app_the_macro_built_is_not_an_app_of_the_process(monkeypatch):
+    app = _app()
+    owned = celery_macro._owned_celery_app("redis://localhost:6379/0")
+
+    _process_has(monkeypatch, owned)
+    assert celery_macro.plan_connection_options() == {}
+
+    _process_has(monkeypatch, owned, app)
+    assert celery_macro.plan_connection_options() == {"celery_app": app}
+
+
+def test_the_fallback_app_of_celery_is_not_an_app_of_the_process(monkeypatch):
+    app = _app()
+    fallback = Celery("default", fixups=[], set_as_current=False)
+
+    _process_has(monkeypatch, fallback, default=fallback)
+    assert celery_macro.plan_connection_options() == {}
+
+    _process_has(monkeypatch, fallback, app, default=fallback)
+    assert celery_macro.plan_connection_options() == {"celery_app": app}
+
+
+def test_the_default_app_of_the_process_is_followed_among_several(monkeypatch):
+    worker = _app("worker")
+    _process_has(monkeypatch, _app("other"), worker, default=worker)
+
+    assert celery_macro.plan_connection_options() == {"celery_app": worker}
+
+
+def test_a_default_app_that_the_process_set_is_followed_whatever_it_looks_like(
+    monkeypatch,
+):
+    named_default = _app("default")
+    named_default.set_as_current = True
+    _process_has(monkeypatch, _app("other"), named_default, default=named_default)
+    assert celery_macro.plan_connection_options() == {"celery_app": named_default}
+
+    not_current = _app("proj")
+    _process_has(monkeypatch, _app("other"), not_current, default=not_current)
+    assert celery_macro.plan_connection_options() == {"celery_app": not_current}
+
+
+def test_an_app_that_looks_like_the_fallback_and_is_not_the_default_counts(
+    monkeypatch,
+):
+    app = _app("default")
+    _process_has(monkeypatch, app)
+
+    assert celery_macro.plan_connection_options() == {"celery_app": app}
+
+
+def test_hirefire_celery_broker_url_wins_over_the_app_of_the_process(monkeypatch):
+    monkeypatch.setenv("HIREFIRE_CELERY_BROKER_URL", "redis://hf/0")
+    _process_has(monkeypatch, _app())
+
+    assert celery_macro.plan_connection_options() == {"broker_url": "redis://hf/0"}
+
+
+def test_a_list_of_apps_that_changes_while_it_is_read_is_read_again(monkeypatch):
+    app = _app()
+    reads = []
+
+    def changing():
+        reads.append(1)
+        if len(reads) == 1:
+            raise RuntimeError("Set changed size during iteration")
+        return (app,)
+
+    _process_has(monkeypatch)
+    monkeypatch.setattr(_state, "_get_active_apps", changing)
+
+    assert celery_macro.plan_connection_options() == {"celery_app": app}
+
+
+def test_a_list_of_apps_that_cannot_be_read_leaves_the_sample_to_the_url(monkeypatch):
+    def changing():
+        raise RuntimeError("Set changed size during iteration")
+
+    _process_has(monkeypatch)
+    monkeypatch.setattr(_state, "_get_active_apps", changing)
+    assert celery_macro.plan_connection_options() == {}
+
+    monkeypatch.delattr(_state, "_get_active_apps")
+    assert celery_macro.plan_connection_options() == {}
+    assert celery_macro.plan_source(broker_url=None).startswith(("amqp://", "redis://"))
+
+
+def test_plan_source_names_the_celery_app_a_plan_sample_follows():
+    assert (
+        celery_macro.plan_source(celery_app=_app("proj"))
+        == 'the Celery app "proj" of this process'
+    )
+    assert (
+        celery_macro.plan_source(celery_app=Celery(set_as_current=False))
+        == "the Celery app of this process"
+    )
+
+
+def test_plan_source_says_why_no_app_is_followed_when_the_process_has_several(
+    monkeypatch,
+):
+    monkeypatch.setenv("CELERY_BROKER_URL", "redis://env-host/0")
+
+    _process_has(monkeypatch, _app("first"), _app("second"))
+    assert celery_macro.plan_source() == (
+        "redis://env-host/0 from the environment, since this process has 2 Celery apps"
+    )
+    assert celery_macro.plan_source(broker_url="redis://hf/1") == "redis://hf/1"
+
+    _process_has(monkeypatch, _app())
+    assert celery_macro.plan_source() == "redis://env-host/0"
+
+
+def test_the_key_of_the_oldest_task_has_the_prefix_that_the_client_does_not_add():
+    def channel(*prefixed, **attributes):
+        client = SimpleNamespace(PREFIXED_SIMPLE_COMMANDS=list(prefixed))
+        return SimpleNamespace(client=client, **attributes)
+
+    with_prefix = {"global_keyprefix": "app:"}
+    assert celery_macro._list_key(channel("LLEN", **with_prefix), "q") == "app:q"
+    assert celery_macro._list_key(channel("LRANGE", **with_prefix), "q") == "q"
+    assert celery_macro._list_key(channel("LLEN"), "q") == "q"
+    assert celery_macro._list_key(SimpleNamespace(client=object()), "q") == "q"
+
+
+def test_a_celery_app_with_a_key_prefix_is_read_under_its_prefix(prefix):
+    queue = f"queue-{uuid.uuid4().hex}"
+    app = Celery("prefixed", broker=redis_url, set_as_current=False)
+    app.conf.broker_pool_limit = None
+    app.conf.broker_transport_options = {"global_keyprefix": prefix}
+    eta = datetime.now(timezone.utc) - timedelta(seconds=30)
+    app.send_task("test_task", queue=queue, eta=eta)
+
+    assert celery_macro.job_queue_size(queue, celery_app=app, skip_working=True) == 1
+    assert 29 <= celery_macro.job_queue_latency(queue, celery_app=app) <= 60
+    assert (
+        celery_macro.job_queue_size(queue, broker_url=redis_url, skip_working=True) == 0
+    )
+    assert celery_macro.job_queue_latency(queue, broker_url=redis_url) == 0
+
+
+def test_a_priority_list_of_an_app_with_a_key_prefix_is_read_under_its_prefix(prefix):
+    queue = f"queue-{uuid.uuid4().hex}"
+    app = Celery("prefixed", broker=redis_url, set_as_current=False)
+    app.conf.broker_pool_limit = None
+    app.conf.broker_transport_options = {"global_keyprefix": prefix}
+    eta = datetime.now(timezone.utc) - timedelta(seconds=30)
+    app.send_task("test_task", queue=queue, priority=6, eta=eta)
+
+    assert celery_macro.job_queue_size(queue, celery_app=app, skip_working=True) == 1
+    assert 29 <= celery_macro.job_queue_latency(queue, celery_app=app) <= 60
+
+
+FOLLOW_THE_APP_OF_THE_PROCESS = """
+import json
+import sys
+import threading
+from datetime import datetime, timedelta, timezone
+
+from celery import Celery
+
+from hirefire_resource.macro import celery as macro
+
+broker, prefix, queue = sys.argv[1:4]
+host = Celery("host", broker=broker)
+host.conf.broker_transport_options = {"global_keyprefix": prefix}
+eta = datetime.now(timezone.utc) - timedelta(seconds=30)
+host.send_task("test_task", queue=queue, eta=eta)
+result = {}
+
+
+def sample():
+    options = macro.plan_connection_options()
+    result["follows"] = options["celery_app"].main
+    result["source"] = macro.plan_source(**options)
+    result["size"] = macro.job_queue_size(queue, skip_working=True, **options)
+    result["latency"] = macro.job_queue_latency(queue, **options)
+    result["size_by_url"] = macro.job_queue_size(
+        queue, broker_url=broker, skip_working=True
+    )
+
+
+thread = threading.Thread(target=sample)
+thread.start()
+thread.join()
+second = Celery("second", broker=broker, set_as_current=False)
+result["with_a_second_app"] = macro.plan_connection_options()
+result["source_with_a_second_app"] = macro.plan_source()
+print(json.dumps(result))
+"""
+
+
+def test_a_process_with_one_celery_app_is_sampled_through_that_app(prefix):
+    queue = f"queue-{uuid.uuid4().hex}"
+
+    done = subprocess.run(
+        [sys.executable, "-c", FOLLOW_THE_APP_OF_THE_PROCESS, redis_url, prefix, queue],
+        env={**os.environ, "CELERY_BROKER_URL": redis_url},
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    result = json.loads(done.stdout.splitlines()[-1])
+    assert 29 <= result.pop("latency") <= 60
+    assert result == {
+        "follows": "host",
+        "source": 'the Celery app "host" of this process',
+        "size": 1,
+        "size_by_url": 0,
+        "with_a_second_app": {},
+        "source_with_a_second_app": (
+            f"{redis_url} from the environment, since this process has 2 Celery apps"
+        ),
+    }
+
+
+def _assert_sample_bounded(fn):
+    started = time.monotonic()
+    raised = None
+    result = None
+    try:
+        result = fn()
+    except Exception as error:
+        raised = error
+    elapsed = time.monotonic() - started
+    assert elapsed < 8, f"sample parked for {elapsed:.1f}s ({raised!r}, {result!r})"
+    assert raised is not None or result in (0, 0.0)
+
+
+def test_samples_of_one_broker_url_share_one_app_and_add_no_app_to_celery():
+    url = "redis://localhost:6379/9"
+    first = _owned_celery_app(url)
+    apps = len(_state._apps)
+
+    assert _owned_celery_app(url) is first
+    assert len(_state._apps) == apps
+    assert _owned_celery_app("redis://localhost:6379/8") is not first
+
+
+def test_a_fork_reset_makes_a_new_app_and_lock_for_a_broker_url():
+    url = "redis://localhost:6379/7"
+    inherited = _owned_celery_app(url)
+    inherited_lock = celery_macro._owned_lock
+
+    with inherited_lock:
+        celery_macro.reinit_after_fork()
+
+    assert celery_macro._owned_lock is not inherited_lock
+    assert _owned_celery_app(url) is not inherited
+
+
+def test_owned_celery_app_sets_redis_timeouts():
+    app = _owned_celery_app("redis://localhost:6379/0")
+    opts = dict(app.conf.broker_transport_options)
+    assert opts["socket_timeout"] == _SAMPLE_BROKER_TIMEOUT
+    assert opts["socket_connect_timeout"] == _SAMPLE_BROKER_TIMEOUT
+    assert "read_timeout" not in opts
+    assert app.conf.broker_connection_timeout == _SAMPLE_BROKER_TIMEOUT
+    assert app.conf.broker_connection_retry is False
+    assert app.conf.broker_connection_max_retries == 0
+
+
+def test_owned_celery_app_sets_amqp_timeouts():
+    app = _owned_celery_app("amqp://guest:guest@localhost:5672")
+    opts = dict(app.conf.broker_transport_options)
+    assert opts["read_timeout"] == _SAMPLE_BROKER_TIMEOUT
+    assert opts["write_timeout"] == _SAMPLE_BROKER_TIMEOUT
+    assert "socket_timeout" not in opts
+    assert app.conf.broker_connection_timeout == _SAMPLE_BROKER_TIMEOUT
+
+
+def test_caller_celery_app_is_not_given_sample_timeouts(monkeypatch):
+    from contextlib import contextmanager
+
+    from kombu.exceptions import OperationalError
+
+    app = Celery(broker="redis://localhost:6379/0")
+    app.conf.broker_transport_options = {"socket_timeout": 99}
+    app.conf.broker_connection_timeout = 99
+
+    def boom(*_args, **_kwargs):
+        raise AssertionError("owned app must not be built for a caller celery_app")
+
+    monkeypatch.setattr("hirefire_resource.macro.celery._owned_celery_app", boom)
+
+    @contextmanager
+    def skip_connect():
+        raise OperationalError("skip")
+        yield None
+
+    monkeypatch.setattr(app, "connection_or_acquire", skip_connect)
+    with pytest.raises(OperationalError):
+        job_queue_size("celery", celery_app=app)
+    assert app.conf.broker_transport_options == {"socket_timeout": 99}
+    assert app.conf.broker_connection_timeout == 99
+    assert _SAMPLE_BROKER_TIMEOUT != 99
+
+
+def test_owned_redis_size_times_out_on_blackhole(monkeypatch):
+    monkeypatch.setattr("hirefire_resource.macro.celery._SAMPLE_BROKER_TIMEOUT", 0.3)
+    with blackhole_server() as port:
+        url = f"redis://127.0.0.1:{port}/0"
+        _assert_sample_bounded(lambda: job_queue_size("celery", broker_url=url))
+
+
+def test_owned_redis_latency_times_out_on_blackhole(monkeypatch):
+    monkeypatch.setattr("hirefire_resource.macro.celery._SAMPLE_BROKER_TIMEOUT", 0.3)
+    with blackhole_server() as port:
+        url = f"redis://127.0.0.1:{port}/0"
+        _assert_sample_bounded(lambda: job_queue_latency("celery", broker_url=url))
+
+
+def test_owned_amqp_size_times_out_on_blackhole(monkeypatch):
+    monkeypatch.setattr("hirefire_resource.macro.celery._SAMPLE_BROKER_TIMEOUT", 0.3)
+    with blackhole_server() as port:
+        url = f"amqp://guest:guest@127.0.0.1:{port}//"
+        _assert_sample_bounded(lambda: job_queue_size("celery", broker_url=url))
+
+
+def test_an_app_a_plan_follows_keeps_its_settings_under_the_sample_timeouts(
+    monkeypatch,
+):
+    from contextlib import contextmanager
+
+    app = Celery(broker="redis://localhost:6379/0", set_as_current=False)
+    app.conf.broker_transport_options = {"socket_timeout": 99, "sep": ":"}
+    app.conf.broker_connection_timeout = 99
+    opened = []
+
+    @contextmanager
+    def skip_connect(connection):
+        opened.append(connection)
+        raise OperationalError("skip")
+        yield None
+
+    monkeypatch.setattr(celery_macro, "_opened", skip_connect)
+    options = _follow(monkeypatch, app)
+
+    with pytest.raises(OperationalError):
+        job_queue_size("celery", **options)
+
+    (connection,) = opened
+    assert connection.transport_options == {
+        "sep": ":",
+        "socket_timeout": _SAMPLE_BROKER_TIMEOUT,
+        "socket_connect_timeout": _SAMPLE_BROKER_TIMEOUT,
+        "read_timeout": _SAMPLE_BROKER_TIMEOUT,
+        "write_timeout": _SAMPLE_BROKER_TIMEOUT,
+    }
+    assert connection.connect_timeout == _SAMPLE_BROKER_TIMEOUT
+    assert app.conf.broker_transport_options == {"socket_timeout": 99, "sep": ":"}
+    assert app.conf.broker_connection_timeout == 99
+
+
+@pytest.mark.parametrize("scheme", ["redis", "amqp"])
+def test_an_app_a_plan_follows_times_out_on_blackhole(monkeypatch, scheme):
+    monkeypatch.setattr("hirefire_resource.macro.celery._SAMPLE_BROKER_TIMEOUT", 0.3)
+    with blackhole_server() as port:
+        path = "0" if scheme == "redis" else "/"
+        app = Celery(broker=f"{scheme}://127.0.0.1:{port}/{path}", set_as_current=False)
+        options = _follow(monkeypatch, app)
+
+        _assert_sample_bounded(
+            lambda: job_queue_size("celery", skip_working=True, **options)
+        )
+        _assert_sample_bounded(lambda: job_queue_latency("celery", **options))

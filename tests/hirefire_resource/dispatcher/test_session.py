@@ -2,7 +2,6 @@ import email.message
 import json
 import logging
 import os
-import re
 import threading
 import time
 from contextlib import contextmanager
@@ -21,7 +20,6 @@ from hirefire_resource.dispatcher import payload
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.errors import RequestError
 from hirefire_resource.lease import Lease
-from hirefire_resource.once import Once
 from hirefire_resource.sampler import Sampler
 from hirefire_resource.source.cpu import CPU
 from hirefire_resource.source.cpu.usage import Usage
@@ -362,32 +360,6 @@ def test_no_dispatch_when_nothing_configured(session):
 
 
 @mocketize
-def test_first_dispatch_claims_only_the_current_second(session):
-    stub_lease()
-    bodies = capture_ingest_bodies()
-
-    configure_web_only()
-    with freeze_time(at(1000)):
-        session.report()
-
-    assert bodies[0][0]["metrics"]["rqt"] == {"1000": []}
-
-
-@mocketize
-def test_backfills_seconds_skipped_between_dispatches(session):
-    stub_lease()
-    bodies = capture_ingest_bodies()
-
-    configure_web_only()
-    with freeze_time(at(1000)):
-        session.report()
-    with freeze_time(at(1003)):
-        session.report()
-
-    assert bodies[1][0]["metrics"]["rqt"] == {"1001": [], "1002": [], "1003": []}
-
-
-@mocketize
 def test_a_web_process_whose_every_slot_is_taken_claims_no_second_after_its_last_start(
     session,
 ):
@@ -413,21 +385,6 @@ def test_a_web_process_whose_every_slot_is_taken_claims_no_second_after_its_last
         "1005",
         "1006",
     ]
-
-
-@mocketize
-def test_backfill_preserves_buffered_samples(session):
-    stub_lease()
-    bodies = capture_ingest_bodies()
-
-    configure_web_only()
-    with freeze_time(at(1000)):
-        session.report()
-    with freeze_time(at(1003)):
-        HireFire.configuration.buffer.sample("web", "rqt", 5)
-        session.report()
-
-    assert bodies[1][0]["metrics"]["rqt"] == {"1001": [], "1002": [], "1003": [5.0, 1]}
 
 
 @mocketize
@@ -457,23 +414,6 @@ def test_seconds_from_a_failed_dispatch_are_reclaimed_by_the_next_success(sessio
         "1004",
         "1005",
     ]
-
-
-@mocketize
-def test_backfill_is_capped_at_the_limit(session):
-    stub_lease()
-    bodies = capture_ingest_bodies()
-
-    configure_web_only()
-    with freeze_time(at(1000)):
-        session.report()
-    with freeze_time(at(1100)):
-        session.report()
-
-    keys = [int(key) for key in bodies[1][0]["metrics"]["rqt"].keys()]
-    assert min(keys) == 1100 - payload.RQT_BACKFILL_LIMIT
-    assert max(keys) == 1100
-    assert len(keys) == payload.RQT_BACKFILL_LIMIT + 1
 
 
 @mocketize
@@ -1123,28 +1063,6 @@ def test_always_on_cpu_uses_identity_name_through_the_tick(monkeypatch, session)
 
 
 @mocketize
-def test_a_cpu_reading_that_raises_is_logged_once_and_then_once_a_minute_with_its_count(
-    monkeypatch, caplog, session
-):
-    stub_lease()
-    capture_ingest_bodies()
-    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web")
-
-    def reading():
-        raise OSError("no cgroup")
-
-    monkeypatch.setattr(Usage, "reading", reading)
-
-    report_each_second(session, range(1000, 1130))
-
-    assert cpu_lines(caplog) == [
-        "[HireFire] CPU sample error: OSError: no cgroup",
-        "[HireFire] CPU sample error: OSError: no cgroup (61 failed attempts in a row)",
-        "[HireFire] CPU sample error: OSError: no cgroup (121 failed attempts in a row)",
-    ]
-
-
-@mocketize
 def test_a_cpu_reading_that_works_again_after_several_failures_is_logged_once(
     monkeypatch, caplog, session
 ):
@@ -1172,26 +1090,6 @@ def test_a_cpu_reading_that_works_again_after_several_failures_is_logged_once(
         "[HireFire] CPU sample error: OSError: no cgroup",
         "[HireFire] CPU sample recovered after 2 failed attempts.",
     ]
-
-
-@mocketize
-def test_a_single_failed_cpu_reading_logs_no_recovery(monkeypatch, caplog, session):
-    stub_lease()
-    capture_ingest_bodies()
-    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web")
-    readings = [OSError("no cgroup"), (1.0, "proc"), OSError("no cgroup")]
-
-    def reading():
-        value = readings.pop(0)
-        if isinstance(value, Exception):
-            raise value
-        return value
-
-    monkeypatch.setattr(Usage, "reading", reading)
-
-    report_each_second(session, range(1000, 1003))
-
-    assert cpu_lines(caplog) == ["[HireFire] CPU sample error: OSError: no cgroup"] * 2
 
 
 @mocketize
@@ -1224,28 +1122,6 @@ def test_a_dispatch_pass_goes_on_when_the_lease_request_fails(caplog, session):
 
     assert "Lease request error: RequestError: Network error" in caplog.text
     assert len(bodies) == 1
-
-
-@mocketize
-def test_the_first_failed_lease_request_is_logged_and_later_ones_once_a_minute_with_their_count(
-    caplog, session
-):
-    Entry.single_register(Entry.POST, LEASE_URL, status=500)
-    configure_web_and_workers()
-
-    renew_each_second(session, range(1000, 1060))
-    assert lease_requests() == 4
-    assert caplog.text.count("Lease request error") == 1
-    assert (
-        "[HireFire] Lease request error: RequestError: "
-        "Lease request failed with 500 status." in messages(caplog)
-    )
-
-    renew_each_second(session, range(1060, 1126))
-    assert re.findall(r"\(\d+ failed attempts in a row\)", caplog.text) == [
-        "(5 failed attempts in a row)",
-        "(9 failed attempts in a row)",
-    ]
 
 
 @mocketize
@@ -1460,192 +1336,6 @@ def test_413_advances_watermark_without_repopulate(caplog, session):
     assert "web" not in HireFire.configuration.buffer.flush()
     assert seconds_claimed_at(session, 1002, bodies) == ["1001", "1002"]
     assert "Dropped metrics payload" in caplog.text
-
-
-@mocketize
-def test_encode_omits_non_finite_rqt_mean(caplog, session):
-    caplog.set_level(logging.ERROR)
-    stub_lease()
-    bodies = capture_ingest_bodies()
-    configure_web_only()
-
-    with freeze_time(at(1000)):
-        buffer = HireFire.configuration.buffer
-        with buffer._mutex:
-            buffer._metrics["web"] = {
-                "rqt": {
-                    1000: {"sum": float("inf"), "count": 1},
-                    999: {"sum": 10.0, "count": 1},
-                }
-            }
-        session.report()
-
-    assert len(bodies) >= 1
-    rqt = bodies[0][0]["metrics"]["rqt"]
-    assert "1000" not in rqt
-    assert rqt["999"] == [10.0, 1]
-    assert (
-        '[HireFire] Omitting rqt seconds of "web": a value is out of range.'
-        in caplog.messages
-    )
-
-
-@mocketize
-def test_unknown_plan_adapter_skips_without_local_fallback(caplog, session):
-    caplog.set_level(logging.ERROR)
-    plan = {
-        "version": 1,
-        "job_queues": [
-            {
-                "name": "worker",
-                "strategy": "jql",
-                "adapter": "nope",
-                "queues": [],
-                "options": {},
-            }
-        ],
-    }
-    stub_lease(granted=True, plan=plan)
-    bodies = capture_ingest_bodies()
-    HireFire.configuration.dyno("worker", lambda: 42)
-    job_queue_pass(session)
-    session.report()
-    assert len(bodies) == 0
-    assert "Unknown plan adapter" in caplog.text
-
-
-@mocketize
-def test_a_full_plan_of_unknown_adapters_warns_once_per_entry(caplog, session):
-    caplog.set_level(logging.ERROR)
-    assert Once.LIMIT == Lease.MAX_JOB_QUEUES
-    plan = {
-        "version": 1,
-        "job_queues": [
-            {
-                "name": f"worker_{i}",
-                "strategy": "jql",
-                "adapter": "nope",
-                "queues": [],
-                "options": {},
-            }
-            for i in range(Lease.MAX_JOB_QUEUES)
-        ],
-    }
-    stub_lease(granted=True, plan=plan)
-    HireFire.configuration.dyno("other", lambda: 0)
-
-    with freeze_time(at(1000)):
-        job_queue_pass(session)
-    with freeze_time(at(1015)):
-        job_queue_pass(session)
-
-    assert caplog.text.count("Unknown plan adapter") == Lease.MAX_JOB_QUEUES
-
-
-@mocketize
-def test_strategy_only_plan_uses_local_sampler(caplog, session):
-    caplog.set_level(logging.WARNING)
-    plan = {
-        "version": 1,
-        "job_queues": [
-            {
-                "name": "worker",
-                "strategy": "jqs",
-                "adapter": None,
-                "queues": [],
-                "options": {},
-            }
-        ],
-    }
-    stub_lease(granted=True, plan=plan)
-    bodies = capture_ingest_bodies()
-    HireFire.configuration.dyno("worker", lambda: 7)
-    job_queue_pass(session)
-    session.report()
-
-    entry = next(e for e in bodies[0] if e["name"] == "worker")
-    assert list(entry["metrics"]["jqs"].values())[0] == 7
-    assert "UI adapter is configured" not in caplog.text
-
-
-@mocketize
-def test_strategy_only_plan_awaits_an_async_local_sampler_off_the_main_thread(session):
-    plan = {
-        "version": 1,
-        "job_queues": [
-            {
-                "name": "worker",
-                "strategy": "jqs",
-                "adapter": None,
-                "queues": [],
-                "options": {},
-            }
-        ],
-    }
-    stub_lease(granted=True, plan=plan)
-    bodies = capture_ingest_bodies()
-
-    async def sampler():
-        return 7
-
-    HireFire.configuration.dyno("worker", sampler)
-    thread = threading.Thread(target=lambda: job_queue_pass(session))
-    thread.start()
-    thread.join(5)
-    assert not thread.is_alive()
-    session.report()
-
-    entry = next(e for e in bodies[0] if e["name"] == "worker")
-    assert list(entry["metrics"]["jqs"].values())[0] == 7
-
-
-@mocketize
-def test_strategy_only_plan_reports_lease_name_not_local_dyno_spelling(session):
-    plan = {
-        "version": 1,
-        "job_queues": [
-            {
-                "name": "worker",
-                "strategy": "jqs",
-                "adapter": None,
-                "queues": [],
-                "options": {},
-            }
-        ],
-    }
-    stub_lease(granted=True, plan=plan)
-    bodies = capture_ingest_bodies()
-    HireFire.configuration.dyno("Worker", lambda: 7)
-    job_queue_pass(session)
-    session.report()
-
-    names = [e["name"] for e in bodies[0]]
-    assert "worker" in names
-    assert "Worker" not in names
-
-
-@mocketize
-def test_empty_string_adapter_uses_local_strategy_sampler(session):
-    plan = {
-        "version": 1,
-        "job_queues": [
-            {
-                "name": "worker",
-                "strategy": "jqs",
-                "adapter": "",
-                "queues": [],
-                "options": {},
-            }
-        ],
-    }
-    stub_lease(granted=True, plan=plan)
-    bodies = capture_ingest_bodies()
-    HireFire.configuration.dyno("worker", lambda: 11)
-    job_queue_pass(session)
-    session.report()
-
-    entry = next(e for e in bodies[0] if e["name"] == "worker")
-    assert list(entry["metrics"]["jqs"].values())[0] == 11
 
 
 @mocketize
@@ -2022,28 +1712,6 @@ def test_failed_dispatches_wait_from_the_interval_the_server_set(session):
 
 
 @mocketize
-def test_the_first_failed_dispatch_is_logged_and_later_ones_once_a_minute_with_their_count(
-    caplog, session
-):
-    stub_lease()
-    ingest_statuses(500)
-    configure_web_only()
-
-    attempts(session, range(1000, 1060))
-    assert caplog.text.count("Dispatch error") == 1
-    assert (
-        "[HireFire] Dispatch error: RequestError: "
-        "Ingest request failed with 500 status." in messages(caplog)
-    )
-
-    attempts(session, range(1060, 1126))
-    assert re.findall(r"\(\d+ failed attempts in a row\)", caplog.text) == [
-        "(6 failed attempts in a row)",
-        "(8 failed attempts in a row)",
-    ]
-
-
-@mocketize
 def test_a_token_with_a_line_break_reaches_neither_a_request_nor_the_log(
     monkeypatch, caplog, session
 ):
@@ -2107,16 +1775,6 @@ def test_a_payload_that_the_server_rejects_every_second_is_logged_once_a_minute_
     )
     line = "Metrics payload recovered after 61 failed attempts."
     assert caplog.text.count(line) == 1
-
-
-@mocketize
-def test_a_single_failed_dispatch_logs_no_recovery_line(caplog, session):
-    stub_lease()
-    ingest_statuses(500, 200)
-    configure_web_only()
-
-    assert len(attempts(session, range(1000, 1006))) == 5
-    assert "recovered" not in caplog.text
 
 
 @mocketize

@@ -789,3 +789,26 @@ async def test_async_job_queue_working_returns_the_stored_held_task_count():
 
     assert await async_job_queue_working("celery", celery_app=app) == 3
     assert await async_job_queue_working("celery", "mailer", celery_app=app) == 4
+
+
+def test_a_task_sent_through_native_delayed_delivery_counts_under_its_queue():
+    delayed = {
+        "delivery_info": {
+            "exchange": "celery_delayed_delivery",
+            "routing_key": "0." * 26 + "1.1.celery",
+        },
+        "id": "active-1",
+    }
+    plain = {
+        "delivery_info": {"exchange": "", "routing_key": "celery"},
+        "id": "active-2",
+    }
+    dotted = {"delivery_info": {"routing_key": "0.1.mailer"}, "id": "active-3"}
+    app = FakeApp(
+        FakeControl(FakeInspect(active={"worker@host": [delayed, plain, dotted]}))
+    )
+
+    assert _inspect_held_tasks(app, None) == {
+        "celery": 2,
+        "0.1.mailer": 1,
+    }

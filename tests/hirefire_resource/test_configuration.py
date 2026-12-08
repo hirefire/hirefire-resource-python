@@ -41,13 +41,9 @@ def test_job_queues_default_to_empty(config):
 
 def test_dyno_bare_web_is_noop(config):
     config.dyno("web")
-    assert not config.rqt_enabled()
-    assert not config.job_queues.any()
-
-
-def test_dyno_bare_web_is_case_insensitive_noop(config):
     config.dyno("Web")
     assert not config.rqt_enabled()
+    assert not config.job_queues.any()
 
 
 def test_dyno_bare_web_warns_once(config, caplog):
@@ -178,8 +174,9 @@ def test_token_can_be_overridden(config, monkeypatch):
     assert config.token == "from-code"
 
 
-def test_token_empty_env_is_treated_as_absent(config, monkeypatch):
-    monkeypatch.setenv("HIREFIRE_TOKEN", "")
+@pytest.mark.parametrize("raw", ["", "   "])
+def test_token_empty_env_is_treated_as_absent(config, monkeypatch, raw):
+    monkeypatch.setenv("HIREFIRE_TOKEN", raw)
     assert config.token is None
 
 
@@ -206,11 +203,6 @@ def test_token_strips_surrounding_whitespace(config, monkeypatch):
 def test_token_whitespace_only_is_treated_as_absent(config, monkeypatch):
     monkeypatch.setenv("HIREFIRE_TOKEN", "from-env")
     config.token = "  \t  "
-    assert config.token is None
-
-
-def test_token_whitespace_only_absent(config, monkeypatch):
-    monkeypatch.setenv("HIREFIRE_TOKEN", "   ")
     assert config.token is None
 
 
@@ -251,11 +243,6 @@ def test_rqt_not_enabled_by_explicit_service_name_web_on_worker_dyno(
 ):
     monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web")
     monkeypatch.setenv("DYNO", "worker.1")
-    assert not config.rqt_enabled()
-
-
-def test_bare_web_does_not_arm_rqt(config):
-    config.dyno("web")
     assert not config.rqt_enabled()
 
 
@@ -316,12 +303,6 @@ def test_reset_after_fork_forgets_the_requests_of_the_parent(config):
     assert config.requests.open_until() is None
 
 
-def test_prefork_web_handoff_matches_rqt_enabled(config, monkeypatch):
-    assert not config.prefork_web_handoff()
-    monkeypatch.setenv("DYNO", "web.1")
-    assert config.prefork_web_handoff()
-
-
 def test_buffer_and_dispatcher_lazy(config):
     assert isinstance(config.buffer, Buffer)
     assert isinstance(config.dispatcher, Dispatcher)
@@ -351,14 +332,6 @@ def test_rqt_not_enabled_for_render_worker_without_traffic(config, monkeypatch):
     monkeypatch.setenv("RENDER_SERVICE_NAME", "worker")
     monkeypatch.setenv("RENDER_SERVICE_TYPE", "worker")
     assert not config.rqt_enabled()
-
-
-def test_heroku_config_var_conflict_is_warned(config, monkeypatch, caplog):
-    monkeypatch.setenv("DYNO", "worker.1")
-    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web")
-    caplog.set_level(logging.WARNING)
-    config.active_cpu_sources()
-    assert "app-wide" in caplog.text
 
 
 def test_heroku_config_var_conflict_warned_only_once(config, monkeypatch, caplog):

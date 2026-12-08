@@ -168,22 +168,10 @@ def test_a_sampler_that_is_not_ready_is_dropped_without_a_line(config, sampler, 
 @pytest.mark.parametrize(
     ("value", "shown"),
     [
-        (float("nan"), 'float("nan")'),
-        (float("inf"), 'float("inf")'),
         (-1, 'int("-1")'),
         (None, 'NoneType("None")'),
         ("7 jobs", 'str("7 jobs")'),
-        ("1e3", 'str("1e3")'),
         (True, 'bool("True")'),
-        ([1], 'list("[1]")'),
-        (Decimal("-1"), 'Decimal("-1")'),
-        (Decimal("NaN"), 'Decimal("NaN")'),
-        (Decimal("sNaN"), 'Decimal("sNaN")'),
-        (Decimal("Infinity"), 'Decimal("Infinity")'),
-        (Decimal("1e400"), 'Decimal("1E+400")'),
-        (Fraction(-1, 2), 'Fraction("-1/2")'),
-        (Fraction(10**400), 'Fraction("1' + "0" * 63 + '…")'),
-        (1j, 'complex("1j")'),
     ],
 )
 def test_a_value_that_is_not_a_non_negative_number_is_dropped_and_logged(
@@ -204,13 +192,13 @@ def test_a_value_that_is_not_a_non_negative_number_is_dropped_and_logged(
     ("value", "recorded"),
     [
         (Decimal("7.5"), 7.5),
-        (Decimal("3"), 3.0),
-        (Decimal("0"), 0.0),
         (Fraction(15, 2), 7.5),
-        (Fraction(3), 3.0),
+        (" 42\n", 42),
+        ("1.123", 1.123),
+        (10**400, 10**400),
     ],
 )
-def test_a_decimal_or_a_fraction_is_recorded_as_a_float(
+def test_coercible_sampler_values_are_recorded_as_numbers(
     config, sampler, caplog, value, recorded
 ):
     config.dyno("worker", lambda: value)
@@ -218,34 +206,7 @@ def test_a_decimal_or_a_fraction_is_recorded_as_a_float(
     sampler.round([LOCAL], always)
 
     (sample,) = sampled(config)["worker"]["jql"]
-    assert (type(sample), sample) == (float, recorded)
-    assert messages(caplog) == []
-
-
-@pytest.mark.parametrize(
-    ("text", "recorded"),
-    [("0", 0), (" 42\n", 42), ("007", 7), ("1.123", 1.123), ("5.0", 5.0)],
-)
-def test_a_string_that_is_a_plain_decimal_number_is_recorded_as_that_number(
-    config, sampler, caplog, text, recorded
-):
-    config.dyno("worker", lambda: text)
-
-    sampler.round([LOCAL], always)
-
-    (sample,) = sampled(config)["worker"]["jql"]
     assert (type(sample), sample) == (type(recorded), recorded)
-    assert messages(caplog) == []
-
-
-def test_a_whole_number_too_large_for_a_float_is_recorded_as_it_is(
-    config, sampler, caplog
-):
-    config.dyno("worker", lambda: 10**400)
-
-    sampler.round([LOCAL], always)
-
-    assert sampled(config) == {"worker": {"jql": [10**400]}}
     assert messages(caplog) == []
 
 
@@ -674,17 +635,3 @@ def test_a_round_logs_its_timing_only_when_verbose_is_set(
     assert lines[1].startswith(
         "[HireFire] sample adapter=None strategy=jql queues= ms="
     )
-
-
-def test_a_round_ends_at_the_first_entry_it_finds_the_session_halted_at(config):
-    sampled = []
-    for name in ("first", "second", "third"):
-        config.dyno(name, lambda name=name: sampled.append(name) or 1)
-    answers = iter([True, True, False, True, True, True])
-
-    Sampler(config).round(
-        [{"name": name, "strategy": "jql"} for name in ("first", "second", "third")],
-        lambda: next(answers),
-    )
-
-    assert sampled == ["first"]

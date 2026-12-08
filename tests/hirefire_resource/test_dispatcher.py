@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 from freezegun import freeze_time
 from mocket import Mocket, mocketize
-from mocket.mockhttp import Entry, Response
+from mocket.mockhttp import Entry
 
 from hirefire_resource import HireFire, plan
 from hirefire_resource.client import Client
@@ -46,11 +46,6 @@ class SessionOnFirstUse:
 @pytest.fixture
 def session(with_token):
     return SessionOnFirstUse()
-
-
-def job_queue_pass(session):
-    session.renew()
-    session.sample()
 
 
 def stub_lease(granted=False, plan=None, trace=False):
@@ -117,13 +112,6 @@ def capture_ingest_bodies(status=200):
     return IngestBodies()
 
 
-INGEST_HEAD = (
-    b"POST /metrics/ingest HTTP/1.1\r\n"
-    b"Host: data.hirefire.io\r\n"
-    b"Content-Length: 2\r\n\r\n"
-)
-
-
 def answer(status=200, headers=None):
     message = email.message.Message()
     for name, value in (headers or {}).items():
@@ -142,28 +130,11 @@ def ingest(submit):
         yield
 
 
-def ingest_statuses(*statuses):
-    Entry.register(
-        Entry.POST, INGEST_URL, *[Response(status=status) for status in statuses]
-    )
-    return IngestBodies()
-
-
-def ingest_texts():
-    return [
-        body
-        for request in list(Mocket.request_list())
-        if request.path == "/metrics/ingest"
-        and (body := complete_body(request)) is not None
-    ]
-
-
-def ingest_requests():
-    return request_paths().count("/metrics/ingest")
-
-
-def lease_requests():
-    return request_paths().count("/metrics/lease")
+INGEST_HEAD = (
+    b"POST /metrics/ingest HTTP/1.1\r\n"
+    b"Host: data.hirefire.io\r\n"
+    b"Content-Length: 2\r\n\r\n"
+)
 
 
 def messages(caplog):
@@ -177,31 +148,6 @@ def sent(bodies, name, strategy, leaf):
         for entry in body
         if entry["name"] == name
     )
-
-
-def seconds_claimed_at(session, second, bodies):
-    with freeze_time(at(second)):
-        session.report()
-    return sorted(bodies[-1][0]["metrics"]["rqt"])
-
-
-def attempts(session, seconds):
-    seen = []
-    with freeze_time(at(seconds[0])) as clock:
-        for second in seconds:
-            clock.move_to(at(second))
-            before = ingest_requests()
-            session.report()
-            if ingest_requests() > before:
-                seen.append(second)
-    return seen
-
-
-def renew_each_second(session, seconds):
-    with freeze_time(at(seconds[0])) as clock:
-        for second in seconds:
-            clock.move_to(at(second))
-            session.renew()
 
 
 def loop_threads(name):
@@ -237,21 +183,6 @@ def configure_web_and_workers(monkeypatch=None):
     return config.dispatcher
 
 
-def inject_oversized_series(name="web", strategy="rqt"):
-    buffer = HireFire.configuration.buffer
-    now = int(time.time())
-    with buffer._mutex:
-        for i in range(400):
-            process_name = f"p{i}-{'x' * 48}"
-            series = {}
-            for s in range(60):
-                series[now - s] = {"sum": 1.0, "count": 1} if strategy == "rqt" else 1.0
-            buffer._metrics[process_name] = {strategy: series}
-        buffer._metrics.setdefault(name, {})[strategy] = {
-            now: {"sum": 1.0, "count": 1} if strategy == "rqt" else 1.0
-        }
-
-
 def configure_web_only(monkeypatch=None):
     if monkeypatch is not None:
         monkeypatch.setenv("DYNO", "web.1")
@@ -266,11 +197,6 @@ def configure_workers_only():
     config.dyno("worker", lambda: 42)
     config.dyno("mailer", lambda: 18)
     return config.dispatcher
-
-
-def configure_cpu_only(monkeypatch, name="clock"):
-    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", name)
-    return HireFire.configuration.dispatcher
 
 
 def request_paths():
@@ -479,17 +405,6 @@ def test_a_stop_closes_the_connection_of_each_loop(monkeypatch):
 
     wait_until(lambda: len(closed) == 2)
     assert closed[0] is not closed[1]
-
-
-@mocketize
-def test_stop_without_flush_discards_buffer():
-    stub_lease()
-    capture_ingest_bodies()
-    dispatcher = configure_web_only()
-    assert dispatcher.start()
-    HireFire.configuration.buffer.sample("web", "rqt", 42)
-    dispatcher.stop(flush=False)
-    assert HireFire.configuration.buffer.flush() == {}
 
 
 @mocketize

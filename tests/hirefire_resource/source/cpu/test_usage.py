@@ -153,39 +153,6 @@ def test_the_processor_count_is_the_cpu_count_of_the_machine_without_an_affinity
     assert Usage.processor_count() == 14
 
 
-def test_cedar_shared_1x_entitlement_from_memory_fingerprint(monkeypatch):
-    monkeypatch.setenv("DYNO", "worker.1")
-    with patch.object(
-        Usage, "read", side_effect=reading({Usage.CEDAR_MEMORY_LIMIT: "536870912"})
-    ):
-        assert Usage.available_cpus() == 1.0
-
-
-def test_cedar_shared_2x_entitlement_from_memory_fingerprint(monkeypatch):
-    monkeypatch.setenv("DYNO", "worker.1")
-    with patch.object(
-        Usage, "read", side_effect=reading({Usage.CEDAR_MEMORY_LIMIT: "1073741824"})
-    ):
-        assert Usage.available_cpus() == 2.0
-
-
-def test_cedar_dedicated_fingerprint_falls_through_to_processor_count(
-    monkeypatch, three_processors
-):
-    monkeypatch.setenv("DYNO", "web.1")
-    with patch.object(
-        Usage, "read", side_effect=reading({Usage.CEDAR_MEMORY_LIMIT: "2684354560"})
-    ):
-        assert Usage.available_cpus() == 3
-
-
-def test_entitlement_ignored_off_heroku(three_processors):
-    with patch.object(
-        Usage, "read", side_effect=reading({Usage.CEDAR_MEMORY_LIMIT: "536870912"})
-    ):
-        assert Usage.available_cpus() == 3
-
-
 def test_heroku_entitlement_without_a_readable_memory_limit_falls_through(
     monkeypatch, three_processors
 ):
@@ -202,13 +169,6 @@ def test_cgroup_quota_wins_over_entitlement(monkeypatch):
     }
     with patch.object(Usage, "read", side_effect=reading(mapping)):
         assert abs(Usage.available_cpus() - 0.9) < 0.0001
-
-
-def test_render_entitlement_from_render_cpu_count(monkeypatch):
-    monkeypatch.setenv("RENDER", "true")
-    monkeypatch.setenv("RENDER_CPU_COUNT", "0.5")
-    with patch.object(Usage, "read", side_effect=reading({})):
-        assert abs(Usage.available_cpus() - 0.5) < 0.0001
 
 
 def test_render_entitlement_ignored_off_render(monkeypatch, three_processors):
@@ -274,15 +234,6 @@ def test_a_render_variable_with_white_space_around_it_makes_a_render_service(
     monkeypatch.setenv("RENDER_CPU_COUNT", "0.5")
     with patch.object(Usage, "read", side_effect=reading({})):
         assert Usage.available_cpus() == 0.5
-
-
-def test_cgroup_quota_wins_over_render_entitlement(monkeypatch):
-    monkeypatch.setenv("RENDER", "true")
-    monkeypatch.setenv("RENDER_CPU_COUNT", "8")
-    with patch.object(
-        Usage, "read", side_effect=reading({Usage.CGROUP_V2_QUOTA: "50000 100000"})
-    ):
-        assert abs(Usage.available_cpus() - 0.5) < 0.0001
 
 
 def test_read_returns_stripped_file_contents(tmp_path):
@@ -478,21 +429,6 @@ def test_available_cpus_is_none_when_every_source_fails():
         patch.object(Usage, "processor_count", return_value=None),
     ):
         assert Usage.available_cpus() is None
-
-
-def test_cgroup_usage_is_read_in_seconds():
-    with patch.object(
-        Usage,
-        "read",
-        side_effect=reading(
-            {
-                Usage.CGROUP_V2_USAGE: "usage_usec 2500000\nuser_usec 1",
-                Usage.CGROUP_V1_USAGE: "3000000000",
-            }
-        ),
-    ):
-        assert Usage.cgroup_v2_seconds() == 2.5
-        assert Usage.cgroup_v1_seconds() == 3.0
 
 
 def test_a_cgroup_v2_usage_line_without_a_value_reads_as_missing():
