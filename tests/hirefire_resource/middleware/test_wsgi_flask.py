@@ -292,3 +292,28 @@ def test_a_file_wrapper_that_is_no_class_does_not_stop_the_hold():
     assert _open_until() is not None
     result.close()
     assert _open_until() is None
+
+
+def test_double_mounted_middleware_measures_once_and_preserves_sync_slot_hold(
+    set_HIREFIRE_TOKEN, monkeypatch
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    seen_open = []
+
+    def inner(environ, start_response):
+        seen_open.append(_open_until())
+        return [b"ok"]
+
+    wrapped = HireFireMiddleware(HireFireMiddleware(inner))
+    with freeze_time(at(1_700_000_000)), patch.object(Dispatcher, "start"):
+        environ = {
+            **SINGLE_THREADED,
+            "HTTP_X_REQUEST_START": str(int(time.time() * 1000 - 5)),
+        }
+        assert wrapped(environ, None) == [b"ok"]
+
+    assert seen_open == [1_700_000_000]
+    assert _open_until() is None
+    assert HireFire.configuration.buffer.flush()["web"]["rqt"] == {
+        1_700_000_000: {"sum": 5.0, "count": 1}
+    }

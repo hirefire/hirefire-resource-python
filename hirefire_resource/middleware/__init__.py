@@ -1,31 +1,43 @@
 import math
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, MutableMapping
+from typing import Any
 
 from hirefire_resource import HireFire
 from hirefire_resource.identity import presence
 from hirefire_resource.log import format_error
 from hirefire_resource.utility import round_half_up
 
+MEASURED = "hirefire.measured"
 REQUEST_QUEUE_TIME_LIMIT = 60_000
 
 _LEADING_NUMBER = re.compile(r"\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)")
 
 
+def mark_measured(mapping: object) -> bool:
+    if isinstance(mapping, Mapping) and mapping.get(MEASURED):
+        return False
+    if isinstance(mapping, MutableMapping):
+        mapping[MEASURED] = True
+    return True
+
+
 def process_request_queue_time(
     request_start: str | None = None,
     *,
-    extract: Callable[[], object | None] | None = None,
+    extract: Callable[..., object | None] | None = None,
+    source: Any = None,
 ) -> None:
     try:
         configuration = HireFire.configuration
         if not configuration.samples_requests():
             return
 
+        raw: object | None = request_start
         if extract is not None:
-            request_start = extract()  # type: ignore[assignment]
-        request_start = presence(request_start)
+            raw = extract(source) if source is not None else extract()
+        request_start = presence(raw)
         if not request_start:
             return
 

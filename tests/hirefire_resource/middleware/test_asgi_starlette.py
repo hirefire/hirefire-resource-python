@@ -136,3 +136,43 @@ async def test_a_request_starts_no_clock_while_the_client_does_not_sample(client
     await client.get("/any")
 
     assert HireFire.configuration.requests.open_until() is None
+
+
+@pytest.mark.asyncio
+@freeze_time("2000-01-01 00:00:00")
+async def test_double_mounted_asgi_middleware_measures_once(
+    set_HIREFIRE_TOKEN, monkeypatch
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    double_wrapped = HireFireMiddleware(app)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=double_wrapped), base_url="http://test"
+    ) as double_client:
+        with patch.object(Dispatcher, "start"):
+            response = await double_client.get(
+                "/any", headers={"X-Request-Start": str(int(time.time() * 1000 - 5))}
+            )
+
+    assert response.status_code == 200
+    assert HireFire.configuration.buffer.flush()["web"]["rqt"] == {
+        int(time.time()): {"sum": 5.0, "count": 1}
+    }
+
+
+@pytest.mark.asyncio
+async def test_scope_without_type_passes_through_without_error():
+    calls = []
+
+    async def inner(scope, receive, send):
+        calls.append(scope)
+
+    async def receive():
+        return {}
+
+    async def send(_message):
+        pass
+
+    middleware = HireFireMiddleware(inner)
+    await middleware({}, receive, send)
+
+    assert calls == [{}]

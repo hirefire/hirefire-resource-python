@@ -1,6 +1,6 @@
 import logging
 import time
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -8,7 +8,9 @@ import pytest
 from hirefire_resource import HireFire, host, identity
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.middleware import (
+    MEASURED,
     calculate_request_queue_time,
+    mark_measured,
     process_request_queue_time,
 )
 from hirefire_resource.middleware.asgi import request_start_from_scope
@@ -386,10 +388,12 @@ def test_the_first_request_of_a_uwsgi_worker_starts_the_dispatcher_its_parent_di
     set_HIREFIRE_TOKEN, monkeypatch
 ):
     monkeypatch.setenv("DYNO", "web.1")
-    monkeypatch.setattr(host, "uwsgi", SimpleNamespace(worker_id=lambda: 0))
+    uwsgi = SimpleNamespace(worker_id=lambda: 0)
+    monkeypatch.setattr(host, "uwsgi", uwsgi)
     HireFire.boot()
     assert not HireFire.configuration.dispatcher.running()
 
+    uwsgi.worker_id = lambda: 1
     process_request_queue_time(recent_request_start())
 
     assert HireFire.configuration.dispatcher.running()
@@ -422,3 +426,47 @@ def test_request_start_from_scope_takes_the_first_of_two_queue_start_headers():
     scope = {"headers": [(b"x-queue-start", b"first"), (b"x-queue-start", b"second")]}
 
     assert request_start_from_scope(scope) == "first"
+
+
+def test_request_start_from_scope_does_not_decode_unrelated_headers():
+    class UntouchedValue:
+        def __str__(self):
+            raise AssertionError("unrelated header was decoded")
+
+    scope = {
+        "headers": [
+            (b"cookie", UntouchedValue()),
+            (b"x-request-start", b"1700000000000"),
+            (b"authorization", UntouchedValue()),
+        ]
+    }
+
+    assert request_start_from_scope(scope) == "1700000000000"
+
+
+def test_mark_measured_marks_mutable_mappings_once_and_respects_readonly_mappings():
+    environ = {}
+    assert mark_measured(environ) is True
+    assert environ[MEASURED] is True
+    assert mark_measured(environ) is False
+
+    assert mark_measured(MappingProxyType({MEASURED: True})) is False
+    assert mark_measured(MappingProxyType({})) is True
+    assert mark_measured(None) is True
+
+
+def test_process_request_queue_time_passes_source_to_extract(
+    set_HIREFIRE_TOKEN, monkeypatch
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    seen = []
+
+    def extract(source):
+        seen.append(source)
+        return recent_request_start()
+
+    with patch.object(Dispatcher, "start"):
+        process_request_queue_time(extract=extract, source={})
+
+    assert seen == [{}]
+    assert "rqt" in HireFire.configuration.buffer.flush()["web"]

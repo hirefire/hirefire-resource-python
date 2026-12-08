@@ -1,7 +1,7 @@
 from typing import Any
 
 from hirefire_resource import HireFire
-from hirefire_resource.middleware import process_request_queue_time
+from hirefire_resource.middleware import mark_measured, process_request_queue_time
 from hirefire_resource.middleware.wsgi import request_start_from_environ
 from hirefire_resource.requests import capacity
 
@@ -13,12 +13,14 @@ class HireFireMiddleware:
         self.get_response = get_response
 
     def __call__(self, request: Any) -> Any:
+        if not mark_measured(request.META):
+            return self.get_response(request)
         requests = HireFire.configuration.requests
         requests.start(capacity(request.META))
         held = False
         try:
             process_request_queue_time(
-                extract=lambda: request_start_from_environ(request.META)
+                extract=request_start_from_environ, source=request.META
             )
             response = self.get_response(request)
             if getattr(response, "streaming", False):

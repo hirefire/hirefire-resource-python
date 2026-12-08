@@ -271,3 +271,52 @@ def test_a_response_without_a_streaming_attribute_frees_its_slot_when_the_view_r
 
     assert isinstance(response, Plain)
     assert _open_until() is None
+
+
+def test_duplicate_django_middleware_measures_once_and_preserves_sync_slot_hold(
+    client, set_HIREFIRE_TOKEN, monkeypatch
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    with (
+        override_settings(
+            MIDDLEWARE=[
+                "hirefire_resource.middleware.wsgi.django.HireFireMiddleware",
+                "hirefire_resource.middleware.wsgi.django.HireFireMiddleware",
+            ]
+        ),
+        freeze_time(at(1_700_000_000)),
+        patch.object(Dispatcher, "start"),
+    ):
+        response = client.get(
+            "/open", HTTP_X_REQUEST_START=str(int(time.time() * 1000 - 5))
+        )
+
+    assert response.content.decode("utf-8") == "1700000000"
+    assert _open_until() is None
+    assert HireFire.configuration.buffer.flush()["web"]["rqt"] == {
+        1_700_000_000: {"sum": 5.0, "count": 1}
+    }
+
+
+def test_outer_wsgi_and_django_middleware_measure_once_and_preserve_sync_slot_hold(
+    set_HIREFIRE_TOKEN, monkeypatch
+):
+    from hirefire_resource.middleware.wsgi.flask import (
+        HireFireMiddleware as WsgiMiddleware,
+    )
+
+    monkeypatch.setenv("DYNO", "web.1")
+    wrapped = WsgiMiddleware(WSGIHandler())
+    with freeze_time(at(1_700_000_000)), patch.object(Dispatcher, "start"):
+        request = RequestFactory().get(
+            "/open", HTTP_X_REQUEST_START=str(int(time.time() * 1000 - 5))
+        )
+        response = wrapped(dict(request.environ), lambda status, headers: None)
+        body = b"".join(response)
+        response.close()
+
+    assert body == b"1700000000"
+    assert _open_until() is None
+    assert HireFire.configuration.buffer.flush()["web"]["rqt"] == {
+        1_700_000_000: {"sum": 5.0, "count": 1}
+    }
