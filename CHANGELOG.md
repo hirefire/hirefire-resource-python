@@ -10,13 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Job metrics are pushed to HireFire instead of being read from a poll of the app.
 - A worker library that is set up in the HireFire UI is sampled without a `config.dyno` block in the app.
-- CPU activity is sampled automatically on supported platforms when the process is identified.
+- CPU activity is sampled automatically on supported platforms when the process is identified, and HTTP request counts (Requests Per Minute) are collected alongside Request Queue Time.
 - A `with HireFire.configure()` block and `HireFire.boot()` start metric collection when a token is set, except in a `heroku run` dyno and in the release phase of Heroku. `HireFire.reset()` stops the dispatcher and clears configuration.
 - `config.token` can set the HireFire token in code. 1.x read only `HIREFIRE_TOKEN`.
 - `HIREFIRE_SERVICE_NAME` sets the process name and overrides the name that the platform provides. On Heroku the name comes from `DYNO`, so the variable is not needed there. A Heroku config var applies to every dyno of the app, and a warning is logged when the variable and `DYNO` disagree.
 - `HIREFIRE_CELERY_BROKER_URL`, `HIREFIRE_RQ_URL`, and `HIREFIRE_DRAMATIQ_URL` (optional `HIREFIRE_DRAMATIQ_NAMESPACE`) set the broker URL for the samples of a worker library that is set up in the HireFire UI. A macro call in the app reads `HIREFIRE_DRAMATIQ_NAMESPACE` and none of the three URLs.
-- The samples of a worker library that is set up in the HireFire UI log once, at info, which broker they read: `[HireFire] Plan samples for "rq" read rediss://***@host:6380/0.`, without the credentials, query, or fragment of the address.
-- A line that the client logs for an error hides the credentials, query, and fragment of any URL that the error quotes.
+- Public error classes in `hirefire_resource.errors`: `MissingQueueError`, `MissingSamplerError`, `DuplicateDynoError`, `RequestError`, `SampleIncompleteError`, and `SampleNotReadyError` (`MissingSamplerError` and `DuplicateDynoError` are also exported from `hirefire_resource.configuration`).
 - `job_queue_working` / `async_job_queue_working` report how many jobs are currently in progress for RQ, and how many tasks the workers hold for Celery, which includes the tasks a worker has taken ahead of running them.
 - A Celery job queue that is set up in the HireFire UI is read through the Celery app of the process, with every broker setting of that app (a key prefix, Sentinel, TLS options). That holds for a Celery worker and for a process with one Celery app. A process with several apps reads the broker of the environment, as does one with `HIREFIRE_CELERY_BROKER_URL` set.
 - Celery `job_queue_latency` and `async_job_queue_latency` accept `celery_app`, as the size does, and read a queue under the key prefix of that app.
@@ -25,11 +24,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Support Django 5 and 6, Starlette 1, and RQ 2 and 3.
 - With RQ 3 or later, the RQ samples read the keys under `RQ_KEY_PREFIX`, as RQ does.
 - The package now ships PEP 561 type hints (`py.typed`).
-- Requests to HireFire carry `User-Agent: hirefire-resource-python/<version>`. 1.x sent none.
 
 ### Changed
 
-- Request queue time is sampled automatically from HTTP traffic. `config.dyno("web")` is not required.
+- Request queue time and request counts are sampled automatically from HTTP traffic. `config.dyno("web")` is not required.
 - Breaking: Metrics go to `data.hirefire.io` over HTTPS, from every process that collects them, web and worker alike. 1.x sent request queue time to `logdrain.hirefire.io` and answered a poll for job metrics. An app that limits outbound traffic has to allow the new host.
 - A `config.dyno` sampler runs on a thread of the library, in one process of the app at a time, which can be a worker. 1.x called it in the web process while it answered the poll.
 - Breaking: A `config.dyno` sampler has to return a non-negative number, or a string that holds one in plain decimal digits, such as `"5"` or `"1.5"`, which is sent as that number. Any other result, such as `None`, `"-1"`, or `"5 jobs"`, is logged and no sample is sent. 1.x put the result into its response without a check, and HireFire read a string as the number at its start.
@@ -46,7 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Breaking: A second `config.dyno` with a sampler for the same name raises `DuplicateDynoError`, and names are compared without case. 1.x kept both. A `with HireFire.configure()` block that runs twice in a process declares its names twice.
 - Breaking: The second parameter of `config.dyno` is named `sampler` (1.x named it `proc`). A call that passes the sampler by position is not affected.
 - Breaking: The Flask and Quart middleware wrap the inner app, as the Flask and Quart docs show: `app.wsgi_app = HireFireMiddleware(app.wsgi_app)` and `app.asgi_app = HireFireMiddleware(app.asgi_app)`. 1.x took the app itself.
-- Requests to HireFire carry the token in `Authorization: Bearer <token>`. 1.x sent it in `HireFire-Token`.
+- Queue macros ignore blank queue names, count duplicate queue names once, and flatten list and tuple queue arguments. Passing only blank names measures all registered queues in RQ and raises `MissingQueueError` in Celery and Dramatiq.
 
 ### Deprecated
 
@@ -57,11 +55,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Serving `GET /hirefire/:token/info` and `GET /hirefire` when the token matched.
 - Official support for Python 3.9 and 3.10.
 - Official support for Django 3.
-- Internal names that 1.x left public: the modules `hirefire_resource.web` and `hirefire_resource.worker`, the attributes `web` and `workers` of the configuration, `RequestInfo`, `matches_hirefire_path`, and `matches_info_path` of `hirefire_resource.middleware`, `request`, `construct_info_response`, and `collect_workers_data` of its WSGI and ASGI packages, and the form of `process_request_queue_time` and `calculate_request_queue_time` that took a `RequestInfo`. Both take the value of the header now.
+- Internal modules, attributes, and helpers that 1.x left public (`hirefire_resource.web`, `hirefire_resource.worker`, `config.web`, `config.workers`, and internal middleware helpers).
 
 ### Fixed
 
 - Request queue time counts a wait of more than 60 seconds as 60 seconds, so a request start far in the past, such as one in a forged header, cannot report an unbounded queue time. 1.x reported every wait as measured.
+- A request that passes through a HireFire middleware twice is measured once.
+- Middleware accepts `X-Request-Start` and `X-Queue-Start` timestamps in seconds, milliseconds, microseconds, or nanoseconds (with an optional `t=` prefix) and ignores malformed values instead of raising during the request.
 - A web process exits when it is told to. The 1.x dispatcher ran on a thread that never ended, so a process that had measured a request could not finish a normal exit and had to be killed.
 - A `config.dyno` sampler may return a `Decimal` or a `Fraction`. 1.x answered the poll with an error for either.
 - Celery counts a task that a worker holds under its queue also when the task was sent with a countdown or an ETA through native delayed delivery (quorum queues on RabbitMQ with a topic exchange, Celery 5.5 and later). Such a task carries the delay in front of its routing key and counted under no sampled queue, so a worker could scale down while it ran.
@@ -82,7 +82,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On Heroku, RQ samples read a `rediss://` URL without verifying the certificate, which Heroku Key-Value Store signs itself. 1.x failed with a certificate error unless the URL carried `ssl_cert_reqs=none`. A URL that sets `ssl_cert_reqs` is followed.
 - RQ job queue latency skips an unreadable job timestamp instead of failing the whole sample.
 - RQ Redis samples time out after 5 seconds when the broker does not respond.
-- RQ samples with no queue names use RQ's registered queue set instead of scanning Redis with `KEYS`.
+- RQ samples with no queue names read RQ's registered queue set instead of scanning Redis with `KEYS`, and keep queue names that contain colons intact.
 - A broker URL variable that holds only white space, such as `REDIS_URL=" "`, counts as unset, and white space around a URL is removed. 1.x passed either to the broker library.
 
 ## [1.0.4] - 2026-01-09
