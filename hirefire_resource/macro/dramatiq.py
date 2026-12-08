@@ -5,6 +5,7 @@ import sys
 import time
 from typing import Any
 
+from hirefire_resource._types import QueueName
 from hirefire_resource.identity import env, presence
 from hirefire_resource.log import address
 from hirefire_resource.plan import hooks as _plan_hooks
@@ -103,7 +104,7 @@ except ImportError:
 
 
 def job_queue_size(
-    *queues: str,
+    *queues: QueueName,
     broker_url: str | None = None,
     broker: object | None = None,
     namespace: str | None = None,
@@ -128,7 +129,7 @@ def job_queue_size(
 
 
 async def async_job_queue_size(
-    *queues: str,
+    *queues: QueueName,
     broker_url: str | None = None,
     broker: object | None = None,
     namespace: str | None = None,
@@ -143,7 +144,7 @@ async def async_job_queue_size(
 
 
 def job_queue_latency(
-    *queues: str,
+    *queues: QueueName,
     broker_url: str | None = None,
     broker: object | None = None,
     namespace: str | None = None,
@@ -168,7 +169,7 @@ def job_queue_latency(
 
 
 async def async_job_queue_latency(
-    *queues: str,
+    *queues: QueueName,
     broker_url: str | None = None,
     broker: object | None = None,
     namespace: str | None = None,
@@ -210,7 +211,7 @@ def queues_required() -> bool:
     return True
 
 
-def _canonical_queues(*queues: str) -> set[str]:
+def _canonical_queues(*queues: QueueName) -> set[str]:
     names = normalize_queues(*queues, allow_empty=False)
     return {_canonical_queue_name(name) for name in names}
 

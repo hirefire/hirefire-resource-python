@@ -158,7 +158,7 @@ class Usage:
         if env("RENDER") is None:
             return None
 
-        count = cls._number(os.environ.get("RENDER_CPU_COUNT"))
+        count = cls._number(env("RENDER_CPU_COUNT"))
         return count if count is not None and count > 0 else None
 
     @classmethod

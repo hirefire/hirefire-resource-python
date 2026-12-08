@@ -57,9 +57,38 @@ def test_job_queue_macros_have_inline_annotations_in_source():
             assert node.args.vararg.annotation is not None, (
                 f"{path.name}:{node.name} untyped *queues"
             )
+            assert ast.unparse(node.args.vararg.annotation) == "QueueName", (
+                f"{path.name}:{node.name} *queues must accept QueueName"
+            )
             kwonly = {
                 arg.arg: arg.annotation is not None for arg in node.args.kwonlyargs
             }
             assert kwonly, f"{path.name}:{node.name} missing keyword-only options"
             assert all(kwonly.values()), f"{path.name}:{node.name} untyped keyword-only"
     assert found == 16, found
+
+
+def test_public_modules_declare_explicit_all_exports():
+    import importlib
+
+    expected = {
+        "hirefire_resource": {"HireFire", "__version__"},
+        "hirefire_resource.errors": {
+            "DuplicateDynoError",
+            "MissingQueueError",
+            "MissingSamplerError",
+            "RequestError",
+            "SampleIncompleteError",
+            "SampleNotReadyError",
+        },
+        "hirefire_resource.middleware.asgi": {"HireFireMiddleware"},
+        "hirefire_resource.middleware.asgi.django": {"HireFireMiddleware"},
+        "hirefire_resource.middleware.asgi.quart": {"HireFireMiddleware"},
+        "hirefire_resource.middleware.asgi.starlette": {"HireFireMiddleware"},
+        "hirefire_resource.middleware.wsgi.django": {"HireFireMiddleware"},
+        "hirefire_resource.middleware.wsgi.flask": {"HireFireMiddleware"},
+    }
+    for module_name, required in expected.items():
+        module = importlib.import_module(module_name)
+        exported = set(getattr(module, "__all__", ()))
+        assert required <= exported, f"{module_name} missing {required - exported}"

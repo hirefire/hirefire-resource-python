@@ -7,6 +7,7 @@ from typing import Any
 
 import redis
 
+from hirefire_resource._types import QueueName
 from hirefire_resource.identity import env, presence
 from hirefire_resource.log import address
 from hirefire_resource.plan import hooks as _plan_hooks
@@ -59,7 +60,7 @@ def _open_redis(redis_url: str) -> redis.Redis:
     )
 
 
-def job_queue_latency(*queues: str, redis_url: str | None = None) -> float:
+def job_queue_latency(*queues: QueueName, redis_url: str | None = None) -> float:
     redis_url = _resolve_redis_url(redis_url)
 
     redis_client = _open_redis(redis_url)
@@ -116,12 +117,14 @@ def job_queue_latency(*queues: str, redis_url: str | None = None) -> float:
         redis_client.close()
 
 
-async def async_job_queue_latency(*queues: str, redis_url: str | None = None) -> float:
+async def async_job_queue_latency(
+    *queues: QueueName, redis_url: str | None = None
+) -> float:
     return await asyncio.to_thread(job_queue_latency, *queues, redis_url=redis_url)
 
 
 def job_queue_size(
-    *queues: str, redis_url: str | None = None, skip_working: bool = False
+    *queues: QueueName, redis_url: str | None = None, skip_working: bool = False
 ) -> int:
     redis_url = _resolve_redis_url(redis_url)
 
@@ -150,14 +153,14 @@ def job_queue_size(
 
 
 async def async_job_queue_size(
-    *queues: str, redis_url: str | None = None, skip_working: bool = False
+    *queues: QueueName, redis_url: str | None = None, skip_working: bool = False
 ) -> int:
     return await asyncio.to_thread(
         job_queue_size, *queues, redis_url=redis_url, skip_working=skip_working
     )
 
 
-def job_queue_working(*queues: str, redis_url: str | None = None) -> int:
+def job_queue_working(*queues: QueueName, redis_url: str | None = None) -> int:
     redis_url = _resolve_redis_url(redis_url)
 
     redis_client = _open_redis(redis_url)
@@ -180,7 +183,9 @@ def job_queue_working(*queues: str, redis_url: str | None = None) -> int:
         redis_client.close()
 
 
-async def async_job_queue_working(*queues: str, redis_url: str | None = None) -> int:
+async def async_job_queue_working(
+    *queues: QueueName, redis_url: str | None = None
+) -> int:
     return await asyncio.to_thread(job_queue_working, *queues, redis_url=redis_url)
 
 

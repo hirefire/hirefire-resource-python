@@ -16,6 +16,7 @@ from celery import Celery
 from celery.signals import before_task_publish
 from dateutil.parser import parse
 
+from hirefire_resource._types import QueueName
 from hirefire_resource.errors import SampleIncompleteError, SampleNotReadyError
 from hirefire_resource.identity import env, presence
 from hirefire_resource.log import address, format_error, quote, safe_log
@@ -199,7 +200,7 @@ def _connection(app: Any, url: str | None) -> Any:
 
 @mitigate_connection_reset_error()
 def job_queue_latency(
-    *queues: str,
+    *queues: QueueName,
     broker_url: str | None = None,
     celery_app: "Celery | None" = None,
 ) -> float:
@@ -217,7 +218,7 @@ def job_queue_latency(
 
 
 async def async_job_queue_latency(
-    *queues: str,
+    *queues: QueueName,
     broker_url: str | None = None,
     celery_app: "Celery | None" = None,
 ) -> float:
@@ -228,7 +229,7 @@ async def async_job_queue_latency(
 
 @mitigate_connection_reset_error()
 def job_queue_size(
-    *queues: str,
+    *queues: QueueName,
     broker_url: str | None = None,
     celery_app: "Celery | None" = None,
     skip_working: bool = False,
@@ -246,7 +247,7 @@ def job_queue_size(
 
 
 async def async_job_queue_size(
-    *queues: str,
+    *queues: QueueName,
     broker_url: str | None = None,
     celery_app: "Celery | None" = None,
     skip_working: bool = False,
@@ -261,7 +262,7 @@ async def async_job_queue_size(
 
 
 def job_queue_working(
-    *queues: str,
+    *queues: QueueName,
     broker_url: str | None = None,
     celery_app: "Celery | None" = None,
 ) -> int:
@@ -271,7 +272,7 @@ def job_queue_working(
 
 
 async def async_job_queue_working(
-    *queues: str,
+    *queues: QueueName,
     broker_url: str | None = None,
     celery_app: "Celery | None" = None,
 ) -> int:

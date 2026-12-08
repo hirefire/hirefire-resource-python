@@ -12,7 +12,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import ParseResult, urlparse
 
-from hirefire_resource import fork_guard
+from hirefire_resource import fork_guard, identity
 from hirefire_resource.errors import RequestError
 from hirefire_resource.version import VERSION
 
@@ -350,7 +350,7 @@ class Client:
             pass
 
     def _base_url(self) -> ParseResult:
-        url = os.environ.get("HIREFIRE_DATA_URL", "").strip().rstrip("/")
+        url = (identity.env("HIREFIRE_DATA_URL") or "").rstrip("/")
         uri = self._parse_http_url(url or DEFAULT_URL)
         if uri is None:
             raise RequestError(

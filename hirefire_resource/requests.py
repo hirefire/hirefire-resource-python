@@ -11,15 +11,16 @@ def capacity(environ: Mapping[str, Any]) -> int | None:
 
 class Requests:
     TICK = 1.0
+    _mutex: threading.Lock
+    _running: int
+    _most: int
+    _capacity: int | None
+    _open_second: int | None
+    _loops: list[asyncio.AbstractEventLoop]
+    _heard: int | None
 
     def __init__(self) -> None:
-        self._mutex = threading.Lock()
-        self._running = 0
-        self._most = 0
-        self._capacity: int | None = None
-        self._open_second: int | None = None
-        self._loops: list[asyncio.AbstractEventLoop] = []
-        self._heard: int | None = None
+        self.reinit_after_fork()
 
     def start(self, capacity: int | None) -> None:
         with self._mutex:

@@ -1,5 +1,4 @@
 import logging
-import os
 import threading
 
 from hirefire_resource import identity
@@ -39,13 +38,9 @@ class Configuration:
 
     @property
     def token(self) -> str | None:
-        value = (
-            self._token if self._token is not None else os.environ.get("HIREFIRE_TOKEN")
-        )
-        if value is None:
-            return None
-        stripped = str(value).strip()
-        return stripped if stripped else None
+        if self._token is not None:
+            return identity.presence(self._token)
+        return identity.env("HIREFIRE_TOKEN")
 
     @token.setter
     def token(self, value: str | None) -> None:
