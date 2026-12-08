@@ -10,7 +10,7 @@ def default():
 
 @task
 def test():
-    sh("tox")
+    sh("poetry run tox")
 
 
 @task
