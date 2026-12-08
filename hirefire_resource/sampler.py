@@ -69,7 +69,7 @@ class Sampler:
                 lambda: (
                     f"[HireFire] No config.dyno sampler is named {quote(entry.name)}, so "
                     "this process samples nothing for it. Check the name, or select "
-                    "an adapter for it in the HireFire UI."
+                    "a Worker Library for it in the HireFire UI."
                 ),
                 key=entry.name,
             )
@@ -80,10 +80,11 @@ class Sampler:
                 "warning",
                 "plan_override",
                 lambda: (
-                    f"[HireFire] A HireFire UI adapter is configured for "
-                    f"{quote(entry.name)}, so config.dyno({quote(entry.name)}) with a local "
-                    "sampler is ignored. You can remove that local configuration. "
-                    "The UI adapter is used instead."
+                    f"[HireFire] A Worker Library is configured for "
+                    f"{quote(entry.name)} in the HireFire UI, so "
+                    f"config.dyno({quote(entry.name)}) with a local sampler is "
+                    "ignored. You can remove that local configuration. "
+                    "The Worker Library is used instead."
                 ),
                 key=entry.name,
             )
