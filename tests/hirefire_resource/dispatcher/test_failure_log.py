@@ -4,7 +4,7 @@ import pytest
 from freezegun import freeze_time
 
 from hirefire_resource import HireFire
-from hirefire_resource.failure_log import FailureLog
+from hirefire_resource.dispatcher.failure_log import FailureLog
 from tests.helpers import at
 
 

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from hirefire_resource import host, plan
 from hirefire_resource.client import Client, Response
 from hirefire_resource.dispatcher import payload
-from hirefire_resource.failure_log import FailureLog
+from hirefire_resource.dispatcher.failure_log import FailureLog
 from hirefire_resource.lease import Lease
 from hirefire_resource.log import format_error, quote, safe_log, verbose
 from hirefire_resource.once import Once

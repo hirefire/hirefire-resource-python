@@ -73,16 +73,22 @@ def test_every_tox_integration_factor_is_in_the_readme_and_the_readme_has_no_ext
         assert "size only" not in bullet
     assert sorted(set(used)) == sorted(bullets)
 
-    global_py = min(all_pys)
+    global_min_py = min(all_pys)
+    global_max_py = max(all_pys)
     readme = (ROOT / "README.md").read_text()
     for (factor, major), pys in py_by_factor_major.items():
-        factor_py = min(pys)
-        if factor_py <= global_py:
-            continue
         bullet = next(line for line in bullets if _matches_factor(factor, line))
         label = re.match(r"(.+?)\s+\d", bullet).group(1)
-        py_label = f"{factor_py // 100}.{factor_py % 100}"
-        assert f"{label} {major} requires Python {py_label}+" in readme
+        factor_min = min(pys)
+        if factor_min > global_min_py:
+            py_label = f"{factor_min // 100}.{factor_min % 100}"
+            assert f"{label} {major} requires Python {py_label}+" in readme
+        factor_max = max(pys)
+        if factor_max < global_max_py:
+            min_label = f"{factor_min // 100}.{factor_min % 100}"
+            max_label = f"{factor_max // 100}.{factor_max % 100}"
+            assert f"{label} {major}" in readme
+            assert f"Python {min_label} and {max_label} only" in readme
 
 
 def _section(heading: str) -> list[str]:

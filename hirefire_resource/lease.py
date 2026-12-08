@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from hirefire_resource.client import Client, Response
+from hirefire_resource.dispatcher.failure_log import FailureLog
 from hirefire_resource.errors import RequestError
-from hirefire_resource.failure_log import FailureLog
 from hirefire_resource.identity import MAX_NAME_BYTES, presence
 
 if TYPE_CHECKING:

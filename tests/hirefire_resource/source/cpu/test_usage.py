@@ -566,10 +566,8 @@ DELTA = 0.0001
 
 
 def fixture(relative_path: str) -> str:
-    path = os.path.join(FIXTURE_ROOT, relative_path)
-    with open(path) as handle:
-        lines = [line for line in handle if not line.startswith("#")]
-    return "".join(lines).strip()
+    with open(os.path.join(FIXTURE_ROOT, relative_path)) as handle:
+        return handle.read().strip()
 
 
 @contextmanager
