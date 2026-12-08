@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import sys
 import tarfile
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -43,9 +44,10 @@ def unexpected_paths(names, prefix, extra):
 
 
 def project_version():
-    for line in (ROOT / "pyproject.toml").read_text().splitlines():
-        if line.startswith("version ="):
-            return line.split("=", 1)[1].strip().strip("\"'")
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    version = data.get("project", {}).get("version") or data.get("tool", {}).get("poetry", {}).get("version")
+    if isinstance(version, str) and version:
+        return version
     sys.exit("could not read version from pyproject.toml")
 
 

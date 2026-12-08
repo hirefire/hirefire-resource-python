@@ -5,5 +5,6 @@ cd "$(dirname "$0")/.."
 bin/services up
 
 mise install
-PIP_UPLOADED_PRIOR_TO=P14D mise exec -- pip install poetry
+mise exec -- python -m pip install pip==26.3
+PIP_UPLOADED_PRIOR_TO=P14D mise exec -- pip install poetry==2.5.1
 mise exec -- poetry install

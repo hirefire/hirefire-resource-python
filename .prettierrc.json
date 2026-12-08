@@ -1,9 +1,9 @@
 {
-  "proseWrap": "never",
   "overrides": [
     {
       "files": "*.md",
       "options": {
+        "proseWrap": "never",
         "printWidth": 1000
       }
     }
