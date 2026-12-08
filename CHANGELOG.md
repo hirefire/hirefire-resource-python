@@ -8,82 +8,79 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Job metrics are pushed to HireFire instead of being read from a poll of the app.
-- A worker library that is set up in the HireFire UI is sampled without a `config.dyno` block in the app.
+- Job metrics are pushed to HireFire instead of being read from an HTTP poll of the app.
+- Worker libraries configured in the HireFire UI are sampled automatically without a `config.dyno` block in the app.
 - CPU activity is sampled automatically on supported platforms when the process is identified, and HTTP request counts (Requests Per Minute) are collected alongside Request Queue Time.
-- A `with HireFire.configure()` block and `HireFire.boot()` start metric collection when a token is set, except in a `heroku run` dyno and in the release phase of Heroku. `HireFire.reset()` stops the dispatcher and clears configuration.
-- `config.token` can set the HireFire token in code. 1.x read only `HIREFIRE_TOKEN`.
-- `HIREFIRE_SERVICE_NAME` sets the process name and overrides the name that the platform provides. On Heroku the name comes from `DYNO`, so the variable is not needed there. A Heroku config var applies to every dyno of the app, and a warning is logged when the variable and `DYNO` disagree.
-- `HIREFIRE_CELERY_BROKER_URL`, `HIREFIRE_RQ_URL`, and `HIREFIRE_DRAMATIQ_URL` (optional `HIREFIRE_DRAMATIQ_NAMESPACE`) set the broker URL for the samples of a worker library that is set up in the HireFire UI. A macro call in the app reads `HIREFIRE_DRAMATIQ_NAMESPACE` and none of the three URLs.
+- A `with HireFire.configure()` block and `HireFire.boot()` start metric collection when a token is set, except in `heroku run` dynos and the Heroku release phase. `HireFire.reset()` stops the dispatcher and clears configuration.
+- `config.token` sets the HireFire token in code. 1.x read only `HIREFIRE_TOKEN`.
+- `HIREFIRE_SERVICE_NAME` overrides the platform-provided process name. On Heroku the name comes from `DYNO`, and a warning is logged when `HIREFIRE_SERVICE_NAME` disagrees with `DYNO`.
+- `HIREFIRE_CELERY_BROKER_URL`, `HIREFIRE_RQ_URL`, and `HIREFIRE_DRAMATIQ_URL` configure the broker URL for UI-configured worker samples (direct macro calls do not read them). `HIREFIRE_DRAMATIQ_NAMESPACE` configures the Dramatiq Redis namespace for both UI-configured and direct samples.
 - Public error classes in `hirefire_resource.errors`: `MissingQueueError`, `MissingSamplerError`, `DuplicateDynoError`, `RequestError`, `SampleIncompleteError`, and `SampleNotReadyError` (`MissingSamplerError` and `DuplicateDynoError` are also exported from `hirefire_resource.configuration`).
-- `job_queue_working` / `async_job_queue_working` report how many jobs are currently in progress for RQ, and how many tasks the workers hold for Celery, which includes the tasks a worker has taken ahead of running them.
-- A Celery job queue that is set up in the HireFire UI is read through the Celery app of the process, with every broker setting of that app (a key prefix, Sentinel, TLS options). That holds for a Celery worker and for a process with one Celery app. A process with several apps reads the broker of the environment, as does one with `HIREFIRE_CELERY_BROKER_URL` set.
-- Celery `job_queue_latency` and `async_job_queue_latency` accept `celery_app`, as the size does, and read a queue under the key prefix of that app.
-- Dramatiq adapter: job queue size and job queue latency (Redis queued plus delayed jobs that are due, RabbitMQ on the main queue only).
-- Support Python 3.13 and 3.14.
-- Support Django 5 and 6, Starlette 1, and RQ 2 and 3.
-- With RQ 3 or later, the RQ samples read the keys under `RQ_KEY_PREFIX`, as RQ does.
-- The package now ships PEP 561 type hints (`py.typed`).
+- `job_queue_working` and `async_job_queue_working` report in-progress job counts for RQ and worker-held task counts (active and reserved) for Celery.
+- UI-configured Celery samples read through the process's Celery app (including its key prefix, Sentinel, and TLS settings) when running in a Celery worker or a process with one Celery app. Processes with multiple Celery apps or `HIREFIRE_CELERY_BROKER_URL` set read the broker from the environment.
+- Celery `job_queue_latency` and `async_job_queue_latency` accept `celery_app` and read queues under that app's key prefix.
+- Dramatiq adapter: `job_queue_size` and `job_queue_latency` (Redis queued plus due delayed jobs; RabbitMQ main queue only).
+- Support Python 3.13 and 3.14, Django 5 and 6, Starlette 1, and RQ 2 and 3.
+- With RQ 3+, RQ samples read keys under `RQ_KEY_PREFIX`.
+- Ship PEP 561 inline type hints (`py.typed`).
 
 ### Changed
 
 - Request queue time and request counts are sampled automatically from HTTP traffic. `config.dyno("web")` is not required.
-- Breaking: Metrics go to `data.hirefire.io` over HTTPS, from every process that collects them, web and worker alike. 1.x sent request queue time to `logdrain.hirefire.io` and answered a poll for job metrics. An app that limits outbound traffic has to allow the new host.
-- A `config.dyno` sampler runs on a thread of the library, in one process of the app at a time, which can be a worker. 1.x called it in the web process while it answered the poll.
-- Breaking: A `config.dyno` sampler has to return a non-negative number, or a string that holds one in plain decimal digits, such as `"5"` or `"1.5"`, which is sent as that number. Any other result, such as `None`, `"-1"`, or `"5 jobs"`, is logged and no sample is sent. 1.x put the result into its response without a check, and HireFire read a string as the number at its start.
-- Celery `job_queue_size` counts the tasks its workers hold, as on 1.x, and now asks the workers on a background thread every 5 seconds, so a sample never waits for them. Pass `skip_working=True` to count waiting tasks only.
-- Breaking: Celery `job_queue_size` skips a sample when it has no count of the tasks its workers hold from the last 30 seconds, for example in the first seconds after a start. 1.x waited for the workers during the sample. The macro raises `SampleNotReadyError` or `SampleIncompleteError` in that case, which code that calls it outside a `config.dyno` sampler has to handle.
+- Breaking: Metrics are sent to `data.hirefire.io` over HTTPS from every web and worker process that collects them. 1.x sent request queue time to `logdrain.hirefire.io` and answered polls for job metrics. Apps that restrict outbound traffic must allow `data.hirefire.io`.
+- A `config.dyno` sampler runs on a background thread in one process of the app at a time, which can be a worker. 1.x called it in the web process while answering the poll.
+- Breaking: A `config.dyno` sampler must return a non-negative number, or a plain decimal numeric string such as `"5"` or `"1.5"`. Any other return value, such as `None`, `"-1"`, or `"5 jobs"`, is logged and no sample is sent.
+- Breaking: Celery `job_queue_size` now polls workers for held tasks on a background thread every 5 seconds instead of waiting during each sample, and raises `SampleNotReadyError` or `SampleIncompleteError` (dropping the sample in the dispatcher) when no held-task count is available from the last 30 seconds. Pass `skip_working=True` to count waiting tasks only.
 - Breaking: RQ `job_queue_size` now includes running jobs. Pass `skip_working=True` to count waiting jobs only.
-- Official Python support is 3.11+. Official Django support is 4+.
-- Breaking: Under uWSGI, metric collection starts on the first request of each worker when uWSGI loads the app in its parent process, which is its default, and at boot with `--lazy-apps`. A uWSGI release that has Python threads off sends metrics only while a request runs, unless it runs with `--enable-threads`. A warning is logged once in either case. uWSGI is not a tested server.
-- Log lines follow the logging of the app. The `hirefire_resource` logger is left as the app configures it, so the lines take its handlers, its format, and its level, and they are printed to stdout only when the app has configured no handler. 1.x set the logger to `INFO` and printed every line to stdout as well as passing it to the handlers of the app.
-- A Celery connection reset is retried once immediately. The sample no longer sleeps up to 9 seconds.
-- Breaking: A `config.dyno` sampler that returns a coroutine is awaited on the metrics thread, in an event loop of its own. 1.x awaited it in the app's event loop while answering the poll, so a sampler that needs a client bound to that loop no longer works.
-- Process names may be any non-empty string up to 128 bytes. The 1.x letter-start charset and 30-character cap are gone. An invalid name raises `ValueError` (1.x raised `InvalidDynoNameError`).
-- `config.dyno` without a sampler raises `MissingSamplerError` except when the name is `"web"` (1.x raised `MissingDynoProcError`). A sampler that is not callable raises `TypeError`. A `"web"` that has a sampler is sampled like any other name, where 1.x ignored the sampler.
-- Breaking: A second `config.dyno` with a sampler for the same name raises `DuplicateDynoError`, and names are compared without case. 1.x kept both. A `with HireFire.configure()` block that runs twice in a process declares its names twice.
-- Breaking: The second parameter of `config.dyno` is named `sampler` (1.x named it `proc`). A call that passes the sampler by position is not affected.
-- Breaking: The Flask and Quart middleware wrap the inner app, as the Flask and Quart docs show: `app.wsgi_app = HireFireMiddleware(app.wsgi_app)` and `app.asgi_app = HireFireMiddleware(app.asgi_app)`. 1.x took the app itself.
+- Official Python support starts at 3.11 and official Django support starts at 4.
+- Breaking: Under uWSGI (not officially supported), metric collection starts on the first request of each worker in default prefork mode and at boot with `--lazy-apps`. Run with `--enable-threads` when Python threads are disabled so metrics report between requests.
+- The `hirefire_resource` logger follows the app's logging configuration (handlers, format, and level) and falls back to stdout only when no handler is configured. 1.x forced `INFO` and wrote to stdout even when app handlers existed.
+- A Celery connection reset is retried once immediately instead of sleeping up to 9 seconds.
+- Breaking: A `config.dyno` sampler that returns a coroutine is awaited on the metrics thread in its own event loop rather than the app's event loop, so samplers cannot reuse clients bound to the app's event loop.
+- Process names accept any non-empty string up to 128 bytes, removing the 1.x letter-start charset and 30-character limit. Invalid names raise `ValueError` instead of `InvalidDynoNameError`.
+- `config.dyno` without a sampler raises `MissingSamplerError` except for `"web"` (1.x raised `MissingDynoProcError`). Non-callable samplers raise `TypeError`. A `"web"` declaration with a sampler is sampled like any other name instead of being ignored.
+- Breaking: A second `config.dyno` sampler for the same name (case-insensitive) raises `DuplicateDynoError` (1.x kept both). A `with HireFire.configure()` block that declares dyno names cannot run twice in the same process.
+- Breaking: The second parameter of `config.dyno` is named `sampler` (1.x named it `proc`). Positional calls are unaffected.
+- Breaking: Flask and Quart middleware wrap the inner app (`app.wsgi_app = HireFireMiddleware(app.wsgi_app)` and `app.asgi_app = HireFireMiddleware(app.asgi_app)`). 1.x wrapped the app object directly.
 - Queue macros ignore blank queue names, count duplicate queue names once, and flatten list and tuple queue arguments. Passing only blank names measures all registered queues in RQ and raises `MissingQueueError` in Celery and Dramatiq.
 
 ### Deprecated
 
-- Bare `config.dyno("web")` (no sampler) is deprecated. It does nothing. Request queue time is sampled automatically from HTTP traffic. The line can be removed. Leaving it does not break anything.
+- Bare `config.dyno("web")` without a sampler is deprecated and does nothing, since request queue time is sampled automatically from HTTP traffic.
 
 ### Removed
 
-- Serving `GET /hirefire/:token/info` and `GET /hirefire` when the token matched.
-- Official support for Python 3.9 and 3.10.
-- Official support for Django 3.
+- Polling endpoints `GET /hirefire/:token/info` and `GET /hirefire`.
+- Official support for Python 3.9 and 3.10, and Django 3.
 - Internal modules, attributes, and helpers that 1.x left public (`hirefire_resource.web`, `hirefire_resource.worker`, `config.web`, `config.workers`, and internal middleware helpers).
 
 ### Fixed
 
-- Request queue time counts a wait of more than 60 seconds as 60 seconds, so a request start far in the past, such as one in a forged header, cannot report an unbounded queue time. 1.x reported every wait as measured.
+- Request queue time caps waits over 60 seconds at 60 seconds so a forged or stale request-start header cannot report an unbounded queue time.
 - A request that passes through a HireFire middleware twice is measured once.
 - Middleware accepts `X-Request-Start` and `X-Queue-Start` timestamps in seconds, milliseconds, microseconds, or nanoseconds (with an optional `t=` prefix) and ignores malformed values instead of raising during the request.
-- A web process exits when it is told to. The 1.x dispatcher ran on a thread that never ended, so a process that had measured a request could not finish a normal exit and had to be killed.
-- A `config.dyno` sampler may return a `Decimal` or a `Fraction`. 1.x answered the poll with an error for either.
-- Celery counts a task that a worker holds under its queue also when the task was sent with a countdown or an ETA through native delayed delivery (quorum queues on RabbitMQ with a topic exchange, Celery 5.5 and later). Such a task carries the delay in front of its routing key and counted under no sampled queue, so a worker could scale down while it ran.
-- Celery queue samples time out after 5 seconds when the broker does not respond. With a `celery_app` that the caller passes, the timeouts of that app apply, unless a worker library that is set up in the HireFire UI reads the same app.
-- A Celery broker that is down no longer reports job queue size or latency as 0.
-- Celery job queue size and latency on RabbitMQ no longer read every channel error as an empty queue. Only a queue that does not exist counts as 0. Another error, such as a refused permission (403), a locked queue (405), or a queue whose node is down (also 404), fails the sample, where 1.x reported 0 while jobs waited.
-- Celery and Dramatiq on RabbitMQ log a warning once per queue that does not exist, which counts as 0 messages, as the Ruby client does for Bunny. A mistyped queue name no longer reads as an empty queue without a line.
-- A `broker_url` passed to a Celery macro is used. `CELERY_BROKER_URL` overruled it before, without an error.
-- Celery `job_queue_size` with `celery_app` no longer raises `AttributeError` on every sample after an error closed a broker connection in the app's pool.
-- Celery job queue latency reads the age of a task published with `task_protocol = 1`. It read 0 for such a task.
-- A Celery macro call no longer replaces the current Celery app of the thread it runs on.
-- Celery `job_queue_size` no longer reads the scheduled tasks of every worker for each count, a reply of 52 MB for 100,000 scheduled tasks. A scheduled task counts from its time on, when its worker holds it as reserved.
-- Celery job queue latency reads past tasks whose ETA or countdown lies ahead, to the oldest task that is due: up to 1,000 tasks on Redis and 10 on RabbitMQ. It read 0 while due tasks waited behind such a task and no worker ran, so a manager on latency did not start one.
-- A `celery_app` passed to `job_queue_size` or `job_queue_working` no longer keeps in its mailbox the late replies of the workers to the count of the tasks they hold, which grew for the life of the process with workers that answered late.
-- Celery job queue latency on RabbitMQ no longer removes the oldest message of a quorum queue. Each sample returned that message with a reject, which RabbitMQ 4 counts toward the delivery limit of 20.
-- Celery job queue size and latency on Redis count the tasks sent with a priority. The Redis transport keeps such a task in a list of its own for each priority step, and 1.x read only the list named after the queue, so a backlog of them read as an empty queue.
-- Celery Redis latency skips corrupt JSON instead of raising, and Celery RabbitMQ latency reads 0 for a message whose `run_at` header cannot be parsed, where 1.x failed the sample.
-- On Heroku, RQ samples read a `rediss://` URL without verifying the certificate, which Heroku Key-Value Store signs itself. 1.x failed with a certificate error unless the URL carried `ssl_cert_reqs=none`. A URL that sets `ssl_cert_reqs` is followed.
-- RQ job queue latency skips an unreadable job timestamp instead of failing the whole sample.
+- Web processes exit cleanly when stopped instead of hanging on a non-stopping dispatcher thread.
+- A `config.dyno` sampler may return a `Decimal` or `Fraction` (1.x failed to serialize them).
+- Celery counts worker-held tasks sent with a countdown or ETA via native delayed delivery (RabbitMQ quorum queues with a topic exchange, Celery 5.5+) under their queue.
+- Celery queue samples time out after 5 seconds when the broker does not respond (or follow `celery_app` timeouts when a caller passes `celery_app` directly).
+- A down Celery broker fails the sample instead of reporting job queue size or latency as `0`.
+- Celery RabbitMQ samples treat only missing queues as `0` and fail on other channel errors (such as 403 permission refused, 405 locked queue, or 404 node down) instead of reporting `0`.
+- Celery and Dramatiq on RabbitMQ log a warning once per missing queue (counted as `0`) instead of silently treating mistyped queue names as empty.
+- A `broker_url` argument passed to a Celery macro takes precedence over `CELERY_BROKER_URL`.
+- Celery `job_queue_size` with `celery_app` recovers cleanly instead of raising `AttributeError` after an error closes a pooled broker connection.
+- Celery `job_queue_latency` measures tasks published with `task_protocol = 1` (1.x returned `0`).
+- Celery macro calls no longer overwrite the current Celery app on the calling thread.
+- Celery `job_queue_size` no longer fetches workers' scheduled-task lists on every sample; scheduled tasks count once due and reserved by a worker.
+- Celery `job_queue_latency` looks past future ETA/countdown tasks (up to 1,000 on Redis and 10 on RabbitMQ) to measure the oldest due task instead of reporting `0`.
+- Celery `job_queue_size` and `job_queue_working` with `celery_app` no longer accumulate late worker-inspect replies in the app's mailbox.
+- Celery `job_queue_latency` on RabbitMQ no longer triggers quorum queue delivery limits by rejecting the oldest message on every sample.
+- Celery `job_queue_size` and `job_queue_latency` on Redis include tasks published to priority queues (1.x read only the unprioritized list).
+- Celery Redis latency skips corrupt JSON instead of raising, and Celery RabbitMQ latency treats an unparseable `run_at` header as `0` instead of failing the sample.
+- On Heroku, RQ samples over `rediss://` connect without certificate verification unless `ssl_cert_reqs` is set in the URL.
+- RQ `job_queue_latency` skips unreadable job timestamps instead of failing the sample.
 - RQ Redis samples time out after 5 seconds when the broker does not respond.
-- RQ samples with no queue names read RQ's registered queue set instead of scanning Redis with `KEYS`, and keep queue names that contain colons intact.
-- A broker URL variable that holds only white space, such as `REDIS_URL=" "`, counts as unset, and white space around a URL is removed. 1.x passed either to the broker library.
+- RQ samples without queue names read RQ's registered queue set instead of scanning Redis with `KEYS`, and preserve queue names containing colons.
+- Whitespace-only broker URL environment variables are treated as unset, and surrounding whitespace is trimmed.
 
 ## [1.0.4] - 2026-01-09
 
