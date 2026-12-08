@@ -26,7 +26,7 @@ With RQ 3 or later, the RQ samples read the keys under `RQ_KEY_PREFIX`, as RQ do
 
 On RabbitMQ 4.3 or later, use Celery 5.7 or later. Older Celery declares queues for its remote control that RabbitMQ refuses by default, so its workers do not start. With the remote control of the workers turned off, the client cannot count the tasks the workers hold: pass `skip_working=True` so that the job queue size counts the tasks in the broker alone.
 
-Django 6 requires Python 3.12+.
+Django 6 requires Python 3.12+. Django 4, Flask 2, and RQ 1 are tested on Python 3.11 and 3.12 only.
 
 The test suite runs against the newest release of each supported major version of each runtime and library. Older versions may still work, but are not officially supported.
 
@@ -68,10 +68,10 @@ Requires [Docker](https://www.docker.com/) and [mise](https://mise.jdx.dev/). Re
 A release is a tag on `master`, and Continuous Integration builds, checks, and publishes the package. A release candidate takes the same steps with a prerelease version.
 
 1. Update the `version` property in `pyproject.toml` (release candidate: PEP 440, e.g. `2.0.0rc1`).
-2. If `pyproject.toml` dependencies changed, refresh `poetry.lock` with `poetry lock`. The version alone does not change the lockfile.
+2. If `pyproject.toml` dependencies changed, refresh `poetry.lock` with `poetry lock`. The version alone does not change the lockfile (run `poetry install` if running `pytest` outside `tox` so local package metadata matches `pyproject.toml`).
 3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (the exact version and today's date, e.g. `## [2.0.0rc1] - 2026-12-10`) and add a fresh empty `## [Unreleased]` above it. After a release candidate, move what `## [Unreleased]` gained into the section of the candidate and rename that heading, so that one section holds every change of the release.
-4. Commit changes with `git commit`.
-5. On `master`, create a `git tag` matching the new version (e.g., `v2.0.0` or `v2.0.0rc1`). The publish job requires the tag to point at the tip of `origin/master`, so land nothing on `master` until the job has finished.
+4. Commit the changes on a branch, push it, and merge a pull request into `master`.
+5. On `master`, create a `git tag` matching the new version (e.g. `v2.0.0` or `v2.0.0rc1`). The publish job requires the tag to point at the tip of `origin/master`, so land nothing on `master` until the job has finished.
 6. Push the new git tag. Continuous Integration will handle the distribution process. Prereleases are not installed by default (`pip` needs `--pre` or a pin).
 
 ## License
