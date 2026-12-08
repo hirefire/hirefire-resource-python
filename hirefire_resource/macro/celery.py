@@ -17,7 +17,7 @@ from celery.signals import before_task_publish
 from dateutil.parser import parse
 
 from hirefire_resource.errors import SampleIncompleteError, SampleNotReadyError
-from hirefire_resource.identity import env
+from hirefire_resource.identity import env, presence
 from hirefire_resource.log import address, format_error, quote, safe_log
 from hirefire_resource.plan import hooks as _plan_hooks
 from hirefire_resource.strategy import JQS
@@ -366,8 +366,9 @@ def _as_str(value: bytes | str) -> str:
 
 
 def _resolve_broker_url(broker_url: str | None) -> str:
-    if broker_url:
-        return broker_url
+    explicit = presence(broker_url)
+    if explicit:
+        return explicit
 
     for key in (
         "CELERY_BROKER_URL",
@@ -390,15 +391,27 @@ def _resolve_broker_url(broker_url: str | None) -> str:
 
 def _job_queue_latency_rabbitmq(channel: Any, queue: str) -> float:
     tags: list[int] = []
+    failed = False
     try:
-        latency = _rabbitmq_due_latency(channel, queue, tags)
+        return _rabbitmq_due_latency(channel, queue, tags)
     except ChannelError as error:
         if rabbitmq_queue_missing(error, queue):
             return 0.0
+        failed = True
         raise
-    for tag in tags:
-        _return_to_queue(channel, tag)
-    return latency
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        return_error: BaseException | None = None
+        for tag in tags:
+            try:
+                _return_to_queue(channel, tag)
+            except BaseException as error:
+                if return_error is None:
+                    return_error = error
+        if return_error is not None and not failed:
+            raise return_error
 
 
 def _rabbitmq_due_latency(channel: Any, queue: str, tags: list[int]) -> float:
@@ -426,17 +439,12 @@ def _job_queue_size_broker(
     app: Any, channel: Any, queues: set[str] | tuple[str, ...]
 ) -> int:
     if hasattr(channel, "_size"):
-        return sum(_job_queue_size_redis(channel, queue) for queue in queues)
-    else:
-        queue_args = _get_queue_arguments_from_app(app, queues)
-        return sum(
-            _job_queue_size_rabbitmq(channel, queue, queue_args.get(queue))
-            for queue in queues
-        )
-
-
-def _job_queue_size_redis(channel: Any, queue: str) -> int:
-    return channel._size(queue)
+        return sum(channel._size(queue) for queue in queues)
+    queue_args = _get_queue_arguments_from_app(app, queues)
+    return sum(
+        _job_queue_size_rabbitmq(channel, queue, queue_args.get(queue))
+        for queue in queues
+    )
 
 
 def _job_queue_size_rabbitmq(channel: Any, queue: str, arguments: Any = None) -> int:

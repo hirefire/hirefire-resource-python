@@ -7,7 +7,7 @@ from typing import Any
 
 import redis
 
-from hirefire_resource.identity import env
+from hirefire_resource.identity import env, presence
 from hirefire_resource.log import address
 from hirefire_resource.plan import hooks as _plan_hooks
 from hirefire_resource.strategy import JQS
@@ -40,7 +40,7 @@ def plan_options(strategy: object, options: object) -> dict[str, Any]:
 
 def _resolve_redis_url(redis_url: str | None) -> str:
     return (
-        redis_url
+        presence(redis_url)
         or env("REDIS_TLS_URL")
         or env("REDIS_URL")
         or env("REDISTOGO_URL")
@@ -68,6 +68,8 @@ def job_queue_latency(*queues: str, redis_url: str | None = None) -> float:
         queue_names = normalize_queues(*queues, allow_empty=True)
         if not queue_names:
             queue_names = _registered_queue_names(redis_client, prefix)
+        if not queue_names:
+            return 0.0
 
         pipeline = redis_client.pipeline()
         current_time = time.time()
@@ -85,11 +87,13 @@ def job_queue_latency(*queues: str, redis_url: str | None = None) -> float:
 
         job_ids = pipeline.execute()
 
-        for job_id in job_ids[::2]:
-            if job_id:
+        live_job_ids = [job_id for job_id in job_ids[::2] if job_id]
+        if live_job_ids:
+            for job_id in live_job_ids:
                 pipeline.hget(f"{prefix}:job:{_as_str(job_id)}", "enqueued_at")
-
-        enqueued_at_times = pipeline.execute()
+            enqueued_at_times = pipeline.execute()
+        else:
+            enqueued_at_times = []
 
         max_latency = 0.0
 
@@ -127,6 +131,8 @@ def job_queue_size(
         queue_names = normalize_queues(*queues, allow_empty=True)
         if not queue_names:
             queue_names = _registered_queue_names(redis_client, prefix)
+        if not queue_names:
+            return 0
 
         pipeline = redis_client.pipeline()
         current_time = time.time()
@@ -160,6 +166,8 @@ def job_queue_working(*queues: str, redis_url: str | None = None) -> int:
         queue_names = normalize_queues(*queues, allow_empty=True)
         if not queue_names:
             queue_names = _registered_queue_names(redis_client, prefix)
+        if not queue_names:
+            return 0
 
         pipeline = redis_client.pipeline()
         current_time = time.time()

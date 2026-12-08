@@ -974,3 +974,72 @@ def test_a_job_that_rq_forks_for_in_a_web_process_leaves_its_dispatcher_running(
     assert job.get_status(refresh=True) == "finished"
     assert dispatcher.running()
     assert dispatcher._session is session
+
+
+def test_empty_registered_queues_execute_no_redis_pipelines(monkeypatch):
+    pipelines = []
+
+    class FakeClient:
+        def smembers(self, _key):
+            return set()
+
+        def pipeline(self):
+            pipelines.append(1)
+            raise AssertionError("pipeline must not be created when no queues exist")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(macro, "_open_redis", lambda _url: FakeClient())
+
+    assert job_queue_size() == 0
+    assert job_queue_latency() == 0.0
+    assert job_queue_working() == 0
+    assert pipelines == []
+
+
+def test_idle_job_queue_latency_executes_one_pipeline(monkeypatch):
+    executes = []
+
+    class FakePipeline:
+        def lindex(self, _key, _index):
+            pass
+
+        def zrangebyscore(self, _key, _min, _max, **_kwargs):
+            pass
+
+        def hget(self, _key, _field):
+            raise AssertionError("second pipeline must not run when no live jobs exist")
+
+        def execute(self):
+            executes.append(1)
+            return [None, []]
+
+    class FakeClient:
+        def pipeline(self):
+            return FakePipeline()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(macro, "_open_redis", lambda _url: FakeClient())
+
+    assert job_queue_latency("default") == 0.0
+    assert executes == [1]
+
+
+def test_resolve_redis_url_treats_blank_explicit_url_as_unset_and_strips_whitespace(
+    monkeypatch,
+):
+    for key in (
+        "REDIS_TLS_URL",
+        "REDIS_URL",
+        "REDISTOGO_URL",
+        "REDISCLOUD_URL",
+        "OPENREDIS_URL",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("REDIS_URL", "redis://from-env/0")
+
+    assert _resolve_redis_url("   ") == "redis://from-env/0"
+    assert _resolve_redis_url("  redis://explicit/1  ") == "redis://explicit/1"

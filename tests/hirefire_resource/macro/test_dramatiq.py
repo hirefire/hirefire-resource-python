@@ -2581,3 +2581,16 @@ def test_on_heroku_a_rediss_url_that_sets_ssl_cert_reqs_is_followed(
 
 def test_every_name_that_the_macro_declares_public_exists():
     assert missing_public_names(dramatiq_macro) == []
+
+
+def test_resolve_broker_url_treats_blank_explicit_url_as_unset_and_strips_whitespace(
+    monkeypatch,
+):
+    _clear_broker_env(monkeypatch)
+    monkeypatch.setenv("REDIS_URL", "redis://from-env/0")
+
+    assert dramatiq_macro._resolve_broker_url("   ") == "redis://from-env/0"
+    assert (
+        dramatiq_macro._resolve_broker_url("  redis://explicit/1  ")
+        == "redis://explicit/1"
+    )

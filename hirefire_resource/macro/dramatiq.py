@@ -5,7 +5,7 @@ import sys
 import time
 from typing import Any
 
-from hirefire_resource.identity import env
+from hirefire_resource.identity import env, presence
 from hirefire_resource.log import address
 from hirefire_resource.plan import hooks as _plan_hooks
 from hirefire_resource.utility import (
@@ -222,8 +222,9 @@ def _canonical_queue_name(name: str) -> str:
 
 
 def _resolve_broker_url(broker_url: str | None) -> str:
-    if broker_url:
-        return broker_url
+    explicit = presence(broker_url)
+    if explicit:
+        return explicit
 
     for key in (
         "AMQP_URL",

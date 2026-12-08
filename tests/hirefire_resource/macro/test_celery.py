@@ -2197,3 +2197,64 @@ def test_the_tasks_a_real_worker_holds_are_counted_through_the_app_a_plan_follow
         _assert_size(0, "celery", skip_working=True, **options)
 
     assert set(celery_app.control.mailbox.unclaimed) <= replies
+
+
+@pytest.mark.parametrize(
+    "error", [AccessRefused("403", (60, 70)), RuntimeError("timeout")]
+)
+def test_rabbitmq_latency_nacks_peeked_tags_when_a_later_basic_get_fails(error):
+    future = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+    nacked = []
+    calls = 0
+
+    class FakeChannel:
+        def basic_get(self, _queue):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return SimpleNamespace(delivery_tag=11, headers={"run_at": future})
+            raise error
+
+        def send_method(self, _method, _sig, args):
+            nacked.append(args[0])
+
+    with pytest.raises(type(error)):
+        _job_queue_latency_rabbitmq(FakeChannel(), "celery")
+
+    assert nacked == [11]
+
+
+def test_rabbitmq_latency_nacks_all_peeked_tags_and_propagates_first_nack_error():
+    future = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+    due = (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat()
+    nacked = []
+    messages = iter(
+        [
+            SimpleNamespace(delivery_tag=21, headers={"run_at": future}),
+            SimpleNamespace(delivery_tag=22, headers={"run_at": due}),
+        ]
+    )
+
+    class FakeChannel:
+        def basic_get(self, _queue):
+            return next(messages)
+
+        def send_method(self, _method, _sig, args):
+            nacked.append(args[0])
+            if args[0] == 21:
+                raise RuntimeError("nack 21 failed")
+
+    with pytest.raises(RuntimeError, match="nack 21 failed"):
+        _job_queue_latency_rabbitmq(FakeChannel(), "celery")
+
+    assert nacked == [21, 22]
+
+
+def test_resolve_broker_url_treats_blank_explicit_url_as_unset_and_strips_whitespace(
+    monkeypatch,
+):
+    _clear_broker_env(monkeypatch)
+    monkeypatch.setenv("CELERY_BROKER_URL", "redis://from-env/0")
+
+    assert _resolve_broker_url("   ") == "redis://from-env/0"
+    assert _resolve_broker_url("  redis://explicit/1  ") == "redis://explicit/1"
