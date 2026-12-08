@@ -268,11 +268,13 @@ class Client:
     def _open(self, uri: ParseResult, deadline: Deadline) -> http.client.HTTPConnection:
         host = cast(str, uri.hostname)
         context = None
-        connection = http.client.HTTPConnection(host, uri.port)
+        connection: http.client.HTTPConnection
         if uri.scheme == "https":
             with fork_guard.held():
                 context = self._tls_context()
             connection = http.client.HTTPSConnection(host, uri.port, context=context)
+        else:
+            connection = http.client.HTTPConnection(host, uri.port)
         connection.auto_open = 0
 
         sock = self._connect(connection.host, connection.port, deadline)

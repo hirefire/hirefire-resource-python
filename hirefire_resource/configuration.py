@@ -111,6 +111,9 @@ class Configuration:
         if self._dispatcher is not None:
             self._dispatcher.stop(flush=flush)
 
+    def reset_request_source(self) -> None:
+        self._request_source = None
+
     def http_name(self) -> str | None:
         return self.soft_identity()
 

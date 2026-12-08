@@ -3341,3 +3341,94 @@ def test_a_session_waits_for_a_sample_round_of_a_session_two_starts_before_it():
         first._sample_thread.join(5)
 
     assert not third._predecessor_sampling()
+
+
+def test_stop_resets_cached_request_source_so_token_removal_stops_sampling(
+    monkeypatch,
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    config = HireFire.configuration
+    config.dispatcher.start()
+    config.sample_request_queue_time(5)
+    config.sample_request_queue_time(6)
+    assert config._request_source is not None
+
+    config.stop_dispatcher(flush=False)
+    assert config._request_source is None
+
+    monkeypatch.delenv("HIREFIRE_TOKEN", raising=False)
+    assert not config.samples_requests()
+    config.sample_request_queue_time(7)
+    assert not config.dispatcher.running()
+    assert config.buffer.flush() == {}
+
+
+def test_stop_resets_cached_request_source_so_identity_change_takes_effect(
+    monkeypatch,
+):
+    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "api")
+    config = HireFire.configuration
+    config.dispatcher.start()
+    config.sample_request_queue_time(5)
+    config.sample_request_queue_time(6)
+    assert config._request_source is not None
+    assert config._request_source.name == "api"
+
+    config.stop_dispatcher(flush=False)
+    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "admin")
+    config.sample_request_queue_time(7)
+    config.sample_request_queue_time(8)
+
+    assert config._request_source is not None
+    assert config._request_source.name == "admin"
+    assert "admin" in config.buffer.flush()
+    config.stop_dispatcher(flush=False)
+
+
+def test_concurrent_request_during_dispatcher_stop_does_not_leave_request_source_cached(
+    monkeypatch,
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    config = HireFire.configuration
+    config.dispatcher.start()
+    config.sample_request_queue_time(5)
+    config.sample_request_queue_time(6)
+    active_session = config.dispatcher._session
+    join_entered = threading.Event()
+    release_join = threading.Event()
+    original_join = active_session.join
+
+    def slow_join(timeout):
+        join_entered.set()
+        release_join.wait(5)
+        return original_join(timeout)
+
+    monkeypatch.setattr(active_session, "join", slow_join)
+    stopper = threading.Thread(target=config.stop_dispatcher, kwargs={"flush": True})
+    stopper.start()
+    assert join_entered.wait(5)
+
+    try:
+        config.sample_request_queue_time(9)
+    finally:
+        release_join.set()
+        stopper.join(5)
+
+    assert config._request_source is None
+
+
+def test_halted_session_does_not_spawn_sample_or_lease_threads():
+    config = HireFire.configuration
+    config.dyno("worker", lambda: 1)
+    session = Session(config)
+    session.halt()
+
+    session._ensure_lease_loop()
+    assert session._lease_thread is None
+
+    with patch.object(session._lease, "granted", return_value=True):
+        with patch.object(session, "renew"):
+            session._lease_pass()
+        session._ensure_sample_loop()
+
+    assert session._sample_thread is None

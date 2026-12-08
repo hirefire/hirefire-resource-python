@@ -38,6 +38,7 @@ class Dispatcher:
 
                 if self._session is not None:
                     self._session.halt()
+                self._configuration.reset_request_source()
                 self._session = Session(
                     self._configuration, after=self._session or self._retired
                 ).start()
@@ -62,6 +63,7 @@ class Dispatcher:
                 return False
 
             self._stopping = True
+            self._configuration.reset_request_source()
             self._retired = session
             self._session = None
 
@@ -85,6 +87,7 @@ class Dispatcher:
             return True
         finally:
             with self._mutex:
+                self._configuration.reset_request_source()
                 self._stopping = False
 
     def running(self) -> bool:

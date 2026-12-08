@@ -160,7 +160,7 @@ class Session:
 
     def _lease_pass(self) -> None:
         self.renew()
-        if self._lease.granted():
+        if self._sampling():
             self._ensure_sample_loop()
 
     def _sample_loop(self) -> None:
@@ -188,18 +188,26 @@ class Session:
             safe_log(self._logger(), "error", f"[HireFire] {format_error(error)}")
 
     def _ensure_lease_loop(self) -> None:
-        if self._running(self._lease_thread) or self._predecessor_sampling():
-            return
-        if not self._enter_race():
-            return
-
-        self._lease_thread = self._spawn("hirefire-lease", self._lease_loop)
+        with self._mutex:
+            if not self._live or self._running(self._lease_thread):
+                return
+            if self._predecessor_sampling() or not self._enter_race():
+                return
+            thread = threading.Thread(
+                target=self._lease_loop, name="hirefire-lease", daemon=True
+            )
+            self._lease_thread = thread
+        thread.start()
 
     def _ensure_sample_loop(self) -> None:
-        if self._running(self._sample_thread):
-            return
-
-        self._sample_thread = self._spawn("hirefire-sample", self._sample_loop)
+        with self._mutex:
+            if not self._live or self._running(self._sample_thread):
+                return
+            thread = threading.Thread(
+                target=self._sample_loop, name="hirefire-sample", daemon=True
+            )
+            self._sample_thread = thread
+        thread.start()
 
     def _predecessor_sampling(self) -> bool:
         if self._predecessor is not None and not self._predecessor.sampling():

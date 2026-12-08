@@ -83,8 +83,13 @@ def _each_macro(
             if macro is not None and not isinstance(macro, Exception):
                 call(name, macro)
         except Exception as error:
+            resolved_logger = (
+                logger()
+                if callable(logger) and not hasattr(logger, "error")
+                else logger
+            )
             safe_log(
-                logger,
+                resolved_logger,
                 "error",
                 f"[HireFire] {hook} for {quote(name)} raised {format_error(error)}",
             )

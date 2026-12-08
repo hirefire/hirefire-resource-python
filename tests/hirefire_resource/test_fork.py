@@ -27,6 +27,9 @@ pytestmark = pytest.mark.filterwarnings(
 )
 
 LOCKS = {
+    "hirefire configuration": (
+        lambda configuration, dispatcher: HireFire._configuration_lock
+    ),
     "configuration": lambda configuration, dispatcher: configuration._mutex,
     "once": lambda configuration, dispatcher: configuration.once._mutex,
     "buffer": lambda configuration, dispatcher: configuration.buffer._mutex,
@@ -446,7 +449,7 @@ def test_a_forked_child_starts_although_another_thread_held_a_lock_at_the_fork(
             release.wait(10)
 
     def child():
-        configuration.dyno("web")
+        assert HireFire.configuration is configuration
         configuration.buffer.sample("worker", "jql", 1)
         dispatcher = configuration.dispatcher
         return [dispatcher.start(), dispatcher.running(), dispatcher.stop(flush=False)]

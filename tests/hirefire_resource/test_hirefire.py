@@ -91,7 +91,36 @@ def test_reset_stops_dispatcher_and_replaces_configuration():
         HireFire.reset()
         mock_stop.assert_called_once()
 
+    assert HireFire._configuration is None
     assert HireFire.configuration is not configuration
+
+
+def test_reset_clears_handoff_watch_and_ignores_stale_watch_thread():
+    stale_watch = SimpleNamespace(name="stale")
+    HireFire._handed_over = True
+    HireFire._handoff_watch = stale_watch
+
+    HireFire.reset()
+
+    assert HireFire._handed_over is False
+    assert HireFire._handoff_watch is None
+    assert HireFire._handoff_settled() is True
+
+
+def test_reset_logs_macro_release_error_without_allocating_a_new_configuration(
+    load_macros, caplog
+):
+    caplog.set_level(logging.ERROR)
+    _ = HireFire.configuration
+
+    def broken_release():
+        raise RuntimeError("release boom")
+
+    load_macros(celery=fake_macro(release=broken_release))
+    HireFire.reset()
+
+    assert HireFire._configuration is None
+    assert 'release for "celery" raised RuntimeError: release boom' in caplog.text
 
 
 def test_boot_without_token_does_not_start_dispatcher():

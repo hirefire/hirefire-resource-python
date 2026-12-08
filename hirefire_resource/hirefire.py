@@ -12,8 +12,22 @@ from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.log import format_error, safe_log
 
 
+class _ConfigurationSlot:
+    def __get__(self, instance: object, owner: type["HireFire"]) -> Configuration:
+        configuration = owner._configuration
+        if configuration is None:
+            with owner._configuration_lock:
+                configuration = owner._configuration
+                if configuration is None:
+                    configuration = Configuration()
+                    owner._configuration = configuration
+        return configuration
+
+
 class HireFire:
-    configuration: Configuration = Configuration()
+    _configuration: Configuration | None = None
+    _configuration_lock = threading.Lock()
+    configuration = _ConfigurationSlot()
     _fork_hooks_installed: bool = False
     _handoff_lock = threading.Lock()
     _handed_over = False
@@ -33,23 +47,31 @@ class HireFire:
 
     @classmethod
     def reset(cls) -> None:
-        cls.configuration.stop_dispatcher()
-        plan.release_macros(cls.configuration.logger)
+        with cls._configuration_lock:
+            previous, cls._configuration = cls._configuration, None
         with cls._handoff_lock:
             cls._handed_over = False
-        cls.configuration = Configuration()
+            cls._handoff_watch = None
+        if previous is not None:
+            previous.stop_dispatcher()
+        plan.release_macros(lambda: (previous or cls.configuration).logger)
 
     @classmethod
     def after_fork_in_parent(cls) -> None:
         try:
-            if not cls.configuration.prefork_web_handoff():
+            if cls._configuration is None and not (
+                identity.platform_http_role() and identity.env("HIREFIRE_TOKEN")
+            ):
+                return
+            configuration = cls.configuration
+            if not configuration.prefork_web_handoff():
                 return
             if _forked_for_a_job():
                 return
 
             with cls._handoff_lock:
-                cls.configuration.stop_dispatcher(flush=False)
-                if cls.configuration.token and hasattr(os, "waitid"):
+                configuration.stop_dispatcher(flush=False)
+                if configuration.token and hasattr(os, "waitid"):
                     cls._handed_over = True
                     cls._handoff_watch = cls._handoff_watch or cls._watch_handoff()
         except Exception as error:
@@ -62,10 +84,19 @@ class HireFire:
     @classmethod
     def after_fork_in_child(cls) -> None:
         try:
+            cls._configuration_lock = threading.Lock()
             cls._handoff_lock = threading.Lock()
             cls._handed_over = False
             cls._handoff_watch = None
-            configuration = cls.configuration
+            configuration = cls._configuration
+            if configuration is None:
+                if (
+                    identity.platform_http_role()
+                    and identity.env("HIREFIRE_TOKEN")
+                    and not _forked_for_a_job()
+                ):
+                    cls.configuration.dispatcher.start()
+                return
             configuration.unlock_after_fork()
             configuration.dispatcher.abandon_inherited_state()
             if (
@@ -97,7 +128,7 @@ class HireFire:
     def _start_if_token(cls) -> None:
         if not cls.configuration.token:
             return
-        plan.attach_macros(cls.configuration.logger)
+        plan.attach_macros(lambda: cls.configuration.logger)
         if identity.one_off():
             return
         if host.uwsgi_parent():
@@ -128,9 +159,11 @@ class HireFire:
             while not cls._handoff_settled():
                 time.sleep(Session.TICK)
         except Exception as error:
+            current = threading.current_thread()
             with cls._handoff_lock:
-                cls._handed_over = False
-                cls._handoff_watch = None
+                if cls._handoff_watch is current:
+                    cls._handed_over = False
+                    cls._handoff_watch = None
             safe_log(
                 cls.configuration.logger,
                 "error",
@@ -139,8 +172,15 @@ class HireFire:
 
     @classmethod
     def _handoff_settled(cls) -> bool:
+        current = threading.current_thread()
         with cls._handoff_lock:
-            if cls._handed_over and not cls.configuration.dispatcher.running():
+            if cls._handoff_watch is not current:
+                return True
+            if (
+                cls._handed_over
+                and cls._configuration is not None
+                and not cls._configuration.dispatcher.running()
+            ):
                 if cls._children_left():
                     return False
                 cls._start_if_token()
