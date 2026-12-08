@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError
 
 import pytest
@@ -72,10 +72,10 @@ def test_job_queue_latency_with_jobs():
     default = Queue("default", connection=Redis.from_url(redis_url))
     critical = Queue("critical", connection=Redis.from_url(redis_url))
 
-    with freeze_time(datetime.fromtimestamp(time.time() - 200, timezone.utc)):
+    with freeze_time(datetime.fromtimestamp(time.time() - 200, UTC)):
         default.enqueue("my_function")
 
-    with freeze_time(datetime.fromtimestamp(time.time() - 100, timezone.utc)):
+    with freeze_time(datetime.fromtimestamp(time.time() - 100, UTC)):
         critical.enqueue("my_function")
 
     latency = job_queue_latency(redis_url=redis_url)
@@ -94,18 +94,10 @@ def test_job_queue_latency_with_jobs():
 
 def test_job_queue_latency_with_scheduled_jobs():
     default = Queue("default", connection=Redis.from_url(redis_url))
-    default.enqueue_at(
-        datetime.fromtimestamp(time.time() + 150, timezone.utc), "my_function"
-    )
-    default.enqueue_at(
-        datetime.fromtimestamp(time.time() - 450, timezone.utc), "my_function"
-    )
-    default.enqueue_at(
-        datetime.fromtimestamp(time.time() - 300, timezone.utc), "my_function"
-    )
-    default.enqueue_at(
-        datetime.fromtimestamp(time.time() - 150, timezone.utc), "my_function"
-    )
+    default.enqueue_at(datetime.fromtimestamp(time.time() + 150, UTC), "my_function")
+    default.enqueue_at(datetime.fromtimestamp(time.time() - 450, UTC), "my_function")
+    default.enqueue_at(datetime.fromtimestamp(time.time() - 300, UTC), "my_function")
+    default.enqueue_at(datetime.fromtimestamp(time.time() - 150, UTC), "my_function")
 
     assert job_queue_latency(redis_url=redis_url) == pytest.approx(450, abs=10)
     assert job_queue_latency("default", redis_url=redis_url) == pytest.approx(
@@ -120,7 +112,7 @@ def test_job_queue_latency_with_scheduled_jobs():
 async def test_async_job_queue_latency():
     default = Queue("default", connection=Redis.from_url(redis_url))
 
-    with freeze_time(datetime.fromtimestamp(time.time() - 200, timezone.utc)):
+    with freeze_time(datetime.fromtimestamp(time.time() - 200, UTC)):
         default.enqueue("my_function")
 
     assert await async_job_queue_latency(redis_url=redis_url) == pytest.approx(
@@ -151,12 +143,8 @@ def test_job_queue_size_with_jobs():
     default.enqueue("my_function")
     critical.enqueue("my_function")
 
-    default.enqueue_at(
-        datetime.fromtimestamp(time.time() - 100, timezone.utc), "my_function"
-    )
-    default.enqueue_at(
-        datetime.fromtimestamp(time.time() + 100, timezone.utc), "my_function"
-    )
+    default.enqueue_at(datetime.fromtimestamp(time.time() - 100, UTC), "my_function")
+    default.enqueue_at(datetime.fromtimestamp(time.time() + 100, UTC), "my_function")
 
     size = job_queue_size(redis_url=redis_url)
     _assert_int_count(size)
@@ -196,9 +184,7 @@ def test_job_queue_size_with_decode_responses():
 def test_job_queue_size_with_colon_in_queue_name():
     dotted = Queue("tenant:mailer", connection=Redis.from_url(redis_url))
     dotted.enqueue("my_function")
-    dotted.enqueue_at(
-        datetime.fromtimestamp(time.time() - 100, timezone.utc), "my_function"
-    )
+    dotted.enqueue_at(datetime.fromtimestamp(time.time() - 100, UTC), "my_function")
 
     assert job_queue_size("tenant:mailer", redis_url=redis_url) == 2
     assert job_queue_size(redis_url=redis_url) == 2
@@ -215,7 +201,7 @@ def test_job_queue_size_dedupes_and_trims_queue_names():
 def test_job_queue_latency_with_colon_in_queue_name():
     dotted = Queue("tenant:mailer", connection=Redis.from_url(redis_url))
 
-    with freeze_time(datetime.fromtimestamp(time.time() - 200, timezone.utc)):
+    with freeze_time(datetime.fromtimestamp(time.time() - 200, UTC)):
         dotted.enqueue("my_function")
 
     assert job_queue_latency("tenant:mailer", redis_url=redis_url) == pytest.approx(
@@ -227,7 +213,7 @@ def test_job_queue_latency_with_colon_in_queue_name():
 def test_job_queue_latency_with_decode_responses():
     default = Queue("default", connection=Redis.from_url(redis_url))
 
-    with freeze_time(datetime.fromtimestamp(time.time() - 200, timezone.utc)):
+    with freeze_time(datetime.fromtimestamp(time.time() - 200, UTC)):
         default.enqueue("my_function")
 
     decode_url = (
@@ -273,7 +259,7 @@ def test_job_queue_size_skip_working_counts_waiting_jobs_only():
 
 
 def test_job_queue_size_excludes_abandoned_and_future_scheduled():
-    frozen = datetime(2026, 8, 2, 12, 0, 0, 750_000, tzinfo=timezone.utc)
+    frozen = datetime(2026, 8, 2, 12, 0, 0, 750_000, tzinfo=UTC)
     with freeze_time(frozen):
         now = time.time()
         r = Redis.from_url(redis_url)
@@ -304,7 +290,7 @@ def test_job_queue_size_excludes_abandoned_and_future_scheduled():
 
 
 def test_job_queue_size_includes_scheduled_score_equal_to_now():
-    frozen = datetime(2026, 8, 2, 12, 0, 0, tzinfo=timezone.utc)
+    frozen = datetime(2026, 8, 2, 12, 0, 0, tzinfo=UTC)
     with freeze_time(frozen):
         now = time.time()
         r = Redis.from_url(redis_url)
@@ -316,7 +302,7 @@ def test_job_queue_size_includes_scheduled_score_equal_to_now():
 
 
 def test_job_queue_size_includes_fractional_second_due_score():
-    frozen = datetime(2026, 8, 2, 12, 0, 0, 750_000, tzinfo=timezone.utc)
+    frozen = datetime(2026, 8, 2, 12, 0, 0, 750_000, tzinfo=UTC)
     with freeze_time(frozen):
         now = time.time()
         assert now != int(now)
@@ -332,7 +318,7 @@ def test_job_queue_size_includes_fractional_second_due_score():
 
 
 def test_job_queue_latency_scheduled_due_age_and_empty_edge():
-    frozen = datetime(2026, 8, 2, 12, 0, 0, tzinfo=timezone.utc)
+    frozen = datetime(2026, 8, 2, 12, 0, 0, tzinfo=UTC)
     with freeze_time(frozen):
         now = time.time()
         r = Redis.from_url(redis_url)
@@ -417,7 +403,7 @@ def test_job_queue_working_counts_in_flight_and_filters_queues():
 
 
 def test_job_queue_working_counts_unexpired_members_only():
-    frozen = datetime(2026, 8, 2, 12, 0, 0, 750_000, tzinfo=timezone.utc)
+    frozen = datetime(2026, 8, 2, 12, 0, 0, 750_000, tzinfo=UTC)
     with freeze_time(frozen):
         now = int(time.time())
         r = Redis.from_url(redis_url)
@@ -438,7 +424,7 @@ def test_job_queue_working_counts_unexpired_members_only():
 
 
 def test_job_queue_working_agrees_with_rq_on_abandoned_jobs():
-    frozen = datetime(2026, 8, 2, 12, 0, 0, 750_000, tzinfo=timezone.utc)
+    frozen = datetime(2026, 8, 2, 12, 0, 0, 750_000, tzinfo=UTC)
     with freeze_time(frozen):
         now = int(time.time())
         r = Redis.from_url(redis_url)

@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -69,7 +69,7 @@ def _assert_float_seconds(value):
 
 
 def _assert_latency(latency, age, since):
-    waited = (datetime.now(timezone.utc) - since).total_seconds()
+    waited = (datetime.now(UTC) - since).total_seconds()
     _assert_float_seconds(latency)
     assert age - 1 <= latency <= age + waited + 1
 
@@ -189,7 +189,7 @@ def test_job_queue_latency_without_jobs(celery_app):
 
 
 def enqueue_for_job_queue_latency_with_job(celery_app):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     for i in reversed(range(5)):
         celery_app.send_task(
@@ -254,7 +254,7 @@ HireFire.configuration.stop_dispatcher(flush=False)
 
 
 def _publish_from_another_process(script, broker_url, dyno):
-    published_at = datetime.now(timezone.utc)
+    published_at = datetime.now(UTC)
     subprocess.run(
         [sys.executable, "-c", script, broker_url],
         env={
@@ -300,7 +300,7 @@ def test_a_task_published_with_protocol_one_carries_the_time_it_is_due(celery_ap
     broker_url = celery_app.conf.broker_url
     app = _celery(broker_url)
     app.conf.task_protocol = 1
-    published_at = datetime.now(timezone.utc)
+    published_at = datetime.now(UTC)
 
     app.send_task("test_task", queue="celery", eta=published_at - timedelta(seconds=30))
 
@@ -631,7 +631,7 @@ def test_job_queue_size_reconnects_a_pooled_connection_that_kombu_closed(celery_
     try:
         with pytest.raises(RuntimeError):
             with app.connection_or_acquire() as connection:
-                connection.default_channel
+                _ = connection.default_channel
                 raise RuntimeError("raised inside the block")
 
         _assert_size(1, "celery", celery_app=app, skip_working=True)
@@ -694,7 +694,7 @@ async def test_async_job_queue_size_raises_error_when_both_broker_url_and_celery
 
 def test_tasks_sent_with_a_priority_count_in_the_size_and_the_latency(celery_app):
     broker_url = celery_app.conf.broker_url
-    sent_at = datetime.now(timezone.utc)
+    sent_at = datetime.now(UTC)
     celery_app.send_task(
         "test_task", queue="celery", priority=3, eta=sent_at - timedelta(seconds=8)
     )
@@ -714,7 +714,7 @@ def test_redis_reads_the_priority_steps_of_the_app_it_samples(celery_app):
         pytest.skip("Priority steps are a setting of the Redis transport")
     app = _celery(redis_url)
     app.conf.broker_transport_options = {"priority_steps": list(range(10))}
-    sent_at = datetime.now(timezone.utc)
+    sent_at = datetime.now(UTC)
     app.send_task(
         "test_task", queue="celery", priority=4, eta=sent_at - timedelta(seconds=6)
     )
@@ -776,7 +776,7 @@ def test_job_queue_size_with_mismatched_priority_arguments(celery_app):
 
 
 def test_job_queue_latency_redis_accepts_str_payload():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     run_at = (now - timedelta(seconds=5)).isoformat()
     payload = (
         '{"headers": {"run_at": "'
@@ -859,7 +859,7 @@ def test_a_rabbitmq_task_that_no_client_stamped_reads_as_no_latency_and_goes_bac
 
 
 def test_job_queue_latency_redis_corrupt_queue_does_not_hide_sibling():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     run_at = (now - timedelta(seconds=8)).isoformat()
     payload = '{"headers": {"run_at": "' + run_at + '"}}'
 
@@ -930,7 +930,7 @@ def test_job_queue_latency_redis_empty_queue_is_float_zero():
 
 
 def test_job_queue_latency_redis_future_run_at_is_float_zero():
-    run_at = (datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat()
+    run_at = (datetime.now(UTC) + timedelta(seconds=60)).isoformat()
     payload = '{"headers": {"run_at": "' + run_at + '"}}'
 
     class FakeClient:
@@ -956,13 +956,13 @@ class _RedisList:
 
 
 def _stamped(seconds):
-    run_at = (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat()
+    run_at = (datetime.now(UTC) + timedelta(seconds=seconds)).isoformat()
     return '{"headers": {"run_at": "' + run_at + '"}}'
 
 
 def test_the_redis_latency_reads_past_the_tasks_that_are_not_due(monkeypatch):
     monkeypatch.setattr(celery_macro, "_DUE_SCAN_CHUNK", 3)
-    since = datetime.now(timezone.utc)
+    since = datetime.now(UTC)
     client = _RedisList([_stamped(-9)] + [_stamped(3600)] * 5)
 
     latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
@@ -972,7 +972,7 @@ def test_the_redis_latency_reads_past_the_tasks_that_are_not_due(monkeypatch):
 
 
 def test_the_redis_latency_reads_a_due_head_alone():
-    since = datetime.now(timezone.utc)
+    since = datetime.now(UTC)
     client = _RedisList([_stamped(3600), _stamped(-4)])
 
     latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
@@ -1011,7 +1011,7 @@ class _RabbitQueue:
 
 
 def test_the_rabbitmq_latency_peeks_past_the_tasks_that_are_not_due_and_returns_them():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     later = now + timedelta(hours=1)
     channel = _RabbitQueue(later, later, now - timedelta(seconds=7), now)
 
@@ -1023,7 +1023,7 @@ def test_the_rabbitmq_latency_peeks_past_the_tasks_that_are_not_due_and_returns_
 
 def test_the_rabbitmq_latency_peeks_no_further_than_its_limit(monkeypatch):
     monkeypatch.setattr(celery_macro, "_DUE_PEEK_LIMIT", 2)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     later = now + timedelta(hours=1)
     channel = _RabbitQueue(later, later, now - timedelta(seconds=7))
 
@@ -1046,7 +1046,7 @@ def test_the_redis_latency_reads_one_task_and_then_a_hundred_at_a_time_up_to_100
 
 
 def test_the_rabbitmq_latency_peeks_at_ten_tasks_at_most():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     later = now + timedelta(hours=1)
     channel = _RabbitQueue(*[later] * 10, now - timedelta(seconds=7))
 
@@ -1093,7 +1093,7 @@ def test_a_task_due_in_this_very_second_counts_as_due(monkeypatch):
 
 def test_a_due_task_behind_a_task_with_a_future_eta_has_its_latency(celery_app):
     broker_url = celery_app.conf.broker_url
-    sent_at = datetime.now(timezone.utc)
+    sent_at = datetime.now(UTC)
     celery_app.send_task("test_task", queue="celery", eta=sent_at + timedelta(hours=1))
     celery_app.send_task(
         "test_task", queue="celery", eta=sent_at - timedelta(seconds=6)
@@ -1604,7 +1604,7 @@ def test_job_queue_size_counts_the_tasks_a_real_worker_holds(celery_app, monkeyp
     celery_app.send_task(
         "hirefire.test.hold",
         queue="celery",
-        eta=datetime.now(timezone.utc) + timedelta(hours=1),
+        eta=datetime.now(UTC) + timedelta(hours=1),
     )
     for _ in range(2):
         celery_app.send_task("hirefire.test.hold", queue="mailer")
@@ -1635,7 +1635,7 @@ def test_job_queue_size_counts_the_tasks_a_real_worker_holds(celery_app, monkeyp
         celery_app.send_task(
             "hirefire.test.hold",
             queue="celery",
-            eta=datetime.now(timezone.utc) + timedelta(seconds=2),
+            eta=datetime.now(UTC) + timedelta(seconds=2),
         )
         _assert_size(4, "celery", celery_app=celery_app)
         _assert_size(4, "celery", broker_url=broker_url)
@@ -1816,9 +1816,7 @@ def test_the_name_that_1_x_exported_for_the_amqp_library_is_kept():
 
 def test_job_queue_latency_rabbitmq_future_run_at_is_float_zero():
     class Message:
-        headers = {
-            "run_at": (datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat()
-        }
+        headers = {"run_at": (datetime.now(UTC) + timedelta(seconds=60)).isoformat()}
         delivery_tag = 7
 
     class FakeChannel:
@@ -1954,7 +1952,7 @@ def test_the_tasks_a_real_worker_holds_are_counted_through_the_app_a_plan_follow
     "error", [AccessRefused("403", (60, 70)), RuntimeError("timeout")]
 )
 def test_rabbitmq_latency_nacks_peeked_tags_when_a_later_basic_get_fails(error):
-    future = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+    future = (datetime.now(UTC) + timedelta(minutes=5)).isoformat()
     nacked = []
     calls = 0
 
@@ -1976,8 +1974,8 @@ def test_rabbitmq_latency_nacks_peeked_tags_when_a_later_basic_get_fails(error):
 
 
 def test_rabbitmq_latency_nacks_all_peeked_tags_and_propagates_first_nack_error():
-    future = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
-    due = (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat()
+    future = (datetime.now(UTC) + timedelta(minutes=5)).isoformat()
+    due = (datetime.now(UTC) - timedelta(seconds=10)).isoformat()
     nacked = []
     messages = iter(
         [
@@ -2318,7 +2316,7 @@ def test_a_celery_app_with_a_key_prefix_is_read_under_its_prefix(prefix):
     app = Celery("prefixed", broker=redis_url, set_as_current=False)
     app.conf.broker_pool_limit = None
     app.conf.broker_transport_options = {"global_keyprefix": prefix}
-    eta = datetime.now(timezone.utc) - timedelta(seconds=30)
+    eta = datetime.now(UTC) - timedelta(seconds=30)
     app.send_task("test_task", queue=queue, eta=eta)
 
     assert celery_macro.job_queue_size(queue, celery_app=app, skip_working=True) == 1
@@ -2334,7 +2332,7 @@ def test_a_priority_list_of_an_app_with_a_key_prefix_is_read_under_its_prefix(pr
     app = Celery("prefixed", broker=redis_url, set_as_current=False)
     app.conf.broker_pool_limit = None
     app.conf.broker_transport_options = {"global_keyprefix": prefix}
-    eta = datetime.now(timezone.utc) - timedelta(seconds=30)
+    eta = datetime.now(UTC) - timedelta(seconds=30)
     app.send_task("test_task", queue=queue, priority=6, eta=eta)
 
     assert celery_macro.job_queue_size(queue, celery_app=app, skip_working=True) == 1

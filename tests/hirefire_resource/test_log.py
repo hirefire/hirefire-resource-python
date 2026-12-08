@@ -143,7 +143,7 @@ def test_delegates_to_the_logger(caplog):
 def test_swallows_a_raising_logger():
     class RaisingLogger:
         def error(self, message):
-            raise IOError("closed stream")
+            raise OSError("closed stream")
 
     safe_log(RaisingLogger(), "error", "boom")
 

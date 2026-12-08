@@ -217,7 +217,7 @@ def _canonical_queues(*queues: QueueName) -> set[str]:
 
 
 def _canonical_queue_name(name: str) -> str:
-    if name.endswith(".DQ") or name.endswith(".XQ"):
+    if name.endswith((".DQ", ".XQ")):
         return name[:-3]
     return name
 

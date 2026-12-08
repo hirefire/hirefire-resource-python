@@ -1039,7 +1039,7 @@ def test_unresolved_identity_does_not_synthesize_liveness(session):
 
     config = HireFire.configuration
     config.dyno("web")
-    config.dispatcher
+    _ = config.dispatcher
     with freeze_time(at(1000)):
         session.report()
 
@@ -1590,7 +1590,7 @@ def test_wire_payload_nested_multi_strategy_shape(monkeypatch, session):
     assert "jql" in worker["metrics"]
     for entry in payload:
         assert sorted(entry.keys()) == ["metrics", "name"]
-        assert all(isinstance(k, str) for k in entry["metrics"].keys())
+        assert all(isinstance(k, str) for k in entry["metrics"])
 
 
 @mocketize

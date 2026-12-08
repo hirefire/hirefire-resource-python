@@ -2054,8 +2054,8 @@ def test_rabbitmq_samples_only_main_queue_names_not_dq_or_xq(monkeypatch):
     assert len(declared) == 2
     assert all(passive is True for _, passive in declared)
     assert got == [("orders", False)]
-    assert not any(name.endswith(".DQ") or name.endswith(".XQ") for name, _ in declared)
-    assert not any(name.endswith(".DQ") or name.endswith(".XQ") for name, _ in got)
+    assert not any(name.endswith((".DQ", ".XQ")) for name, _ in declared)
+    assert not any(name.endswith((".DQ", ".XQ")) for name, _ in got)
 
 
 def test_rabbitmq_multi_queue_latency_max(monkeypatch):

@@ -55,7 +55,7 @@ def missing_public_names(module):
 
 
 def at(epoch):
-    return datetime.datetime.fromtimestamp(epoch, tz=datetime.timezone.utc)
+    return datetime.datetime.fromtimestamp(epoch, tz=datetime.UTC)
 
 
 def fake_macro(**overrides):

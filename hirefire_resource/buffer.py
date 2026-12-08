@@ -92,9 +92,7 @@ class Buffer:
     @staticmethod
     def rqt_parts(bucket: Any) -> tuple[float, int]:
         if isinstance(bucket, dict):
-            sum_v = bucket["sum"] if "sum" in bucket else 0.0
-            count = bucket["count"] if "count" in bucket else 0
-            return float(sum_v), int(count)
+            return float(bucket.get("sum", 0.0)), int(bucket.get("count", 0))
         return 0.0, 0
 
     def _prune(self, buckets: dict[int, Any], now: int) -> None:

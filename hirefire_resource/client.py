@@ -187,9 +187,9 @@ class Client:
         with self._mutex:
             try:
                 return self._perform(uri, path, payload, headers)
-            except TimeoutError:
+            except TimeoutError as error:
                 self._reset_connection()
-                raise RequestError("Request timed out.")
+                raise RequestError("Request timed out.") from error
             except RequestError:
                 self._reset_connection()
                 raise
@@ -218,7 +218,9 @@ class Client:
                 self._reset_connection()
                 if reused and isinstance(error, STALE_CONNECTION_ERRORS):
                     continue
-                raise RequestError(f"Network error ({type(error).__name__}: {error}).")
+                raise RequestError(
+                    f"Network error ({type(error).__name__}: {error})."
+                ) from error
 
     def _send(
         self,
@@ -367,7 +369,7 @@ class Client:
             return None
         try:
             uri = urlparse(url)
-            uri.port
+            _ = uri.port
         except ValueError:
             return None
         return uri if uri.scheme in ("http", "https") and uri.hostname else None

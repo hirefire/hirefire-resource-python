@@ -2,13 +2,13 @@ import asyncio
 import functools
 import json
 import re
-import socket
 import threading
 import time
 import weakref
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
-from typing import Any, Callable, Iterator, TypeVar, cast
+from datetime import UTC, datetime
+from typing import Any, TypeVar, cast
 
 from amqp import spec as amqp_spec
 from amqp.exceptions import ChannelError
@@ -308,7 +308,7 @@ def run_at_header_signal(
         return
 
     eta = headers.get("eta") or (body.get("eta") if isinstance(body, dict) else None)
-    headers["run_at"] = eta or datetime.now(timezone.utc).isoformat()
+    headers["run_at"] = eta or datetime.now(UTC).isoformat()
 
 
 def _list_key(channel: Any, queue: str) -> str:
@@ -582,7 +582,7 @@ class _BudgetedConnection:
 
     def drain_events(self, **kwargs: Any) -> Any:
         if time.monotonic() >= self._ends:
-            raise socket.timeout()
+            raise TimeoutError()
         return self._connection.drain_events(**kwargs)
 
 

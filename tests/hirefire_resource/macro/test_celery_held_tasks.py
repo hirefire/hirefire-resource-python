@@ -1,5 +1,4 @@
 import logging
-import socket
 import threading
 import time
 from contextlib import nullcontext
@@ -652,7 +651,7 @@ class CollectingInspect:
         while True:
             try:
                 self.connection.drain_events(timeout=1.0)
-            except socket.timeout:
+            except TimeoutError:
                 break
             replies += 1
         self.replies.append(replies)
@@ -681,7 +680,7 @@ def test_a_call_drains_with_its_timeout_unchanged_while_the_budget_lasts(monkeyp
         while True:
             budgeted.drain_events(timeout=1.0)
 
-    with pytest.raises(socket.timeout):
+    with pytest.raises(TimeoutError):
         budgeted.within_budget(call)
 
     assert connection.drained == [{"timeout": 1.0}] * 3
@@ -697,7 +696,7 @@ def test_each_call_gets_its_own_budget(monkeypatch):
     def call():
         budgeted.drain_events(timeout=1.0)
         budgeted.drain_events(timeout=1.0)
-        with pytest.raises(socket.timeout):
+        with pytest.raises(TimeoutError):
             budgeted.drain_events(timeout=1.0)
 
     budgeted.within_budget(call)
@@ -713,7 +712,7 @@ def test_a_budgeted_connection_passes_everything_else_to_the_connection():
     assert budgeted.default_channel is connection.default_channel
     assert budgeted.connect == connection.connect
     with pytest.raises(AttributeError):
-        budgeted.no_such_attribute
+        _ = budgeted.no_such_attribute
 
 
 def test_a_pass_ends_each_inspect_call_that_replies_never_stop_reaching(monkeypatch):
