@@ -92,11 +92,7 @@ def no_tls_context_of_another_test(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def reset_hirefire(request, monkeypatch):
-    if "macro" in request.node.path.parts:
-        yield
-        return
-
+def reset_hirefire(monkeypatch):
     from hirefire_resource import HireFire
 
     for key in _HIREFIRE_ENV:
@@ -104,7 +100,8 @@ def reset_hirefire(request, monkeypatch):
     HireFire.reset()
     yield
 
-    HireFire.configuration.stop_dispatcher(flush=False)
+    if HireFire._configuration is not None:
+        HireFire._configuration.stop_dispatcher(flush=False)
     HireFire.reset()
     _wait_for_loops_to_end()
 
@@ -184,6 +181,5 @@ def load_macros(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def capture_hirefire_logs(request, caplog):
-    if "macro" not in request.node.path.parts:
-        caplog.set_level(logging.INFO, logger="hirefire_resource")
+def capture_hirefire_logs(caplog):
+    caplog.set_level(logging.INFO, logger="hirefire_resource")

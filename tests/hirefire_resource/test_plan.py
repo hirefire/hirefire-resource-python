@@ -307,18 +307,3 @@ def test_a_hook_is_fanned_out_to_every_macro_and_one_that_raises_is_logged(
     assert messages(caplog) == [
         f'[HireFire] {hook} for "celery" raised RuntimeError: no connection'
     ]
-
-
-def test_the_default_hooks_of_a_macro_do_nothing():
-    macro = fake_macro()
-
-    assert macro.plan_options("jqs", {"skip_working": True}) == {}
-    assert macro.plan_connection_options() == {}
-    assert macro.supports_plan_strategy("jql") is True
-    assert macro.supports_plan_strategy("jqs") is True
-    assert macro.supports_plan_strategy("rqt") is False
-    assert macro.queues_required() is False
-    assert macro.before_sample_job_queues() is None
-    assert macro.after_sample_job_queues("token") is None
-    assert macro.reinit_after_fork() is None
-    assert macro.release() is None

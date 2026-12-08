@@ -54,19 +54,24 @@ def test_a_fork_waits_for_a_log_line_in_progress():
             release.wait(_WAIT_S)
 
     logger = logging.getLogger("hirefire-fork-guard-test")
-    logger.addHandler(SlowHandler())
+    handler = SlowHandler()
+    logger.addHandler(handler)
     logger.propagate = False
     writer = threading.Thread(target=safe_log, args=(logger, "error", "line"))
     writer.start()
-    assert entered.wait(_WAIT_S)
+    try:
+        assert entered.wait(_WAIT_S)
 
-    thread, forked = _fork_from_a_thread()
-    time.sleep(0.2)
-    released_at = time.monotonic()
-    assert forked == {}
-    release.set()
-    thread.join(_WAIT_S)
-    writer.join(_WAIT_S)
+        thread, forked = _fork_from_a_thread()
+        time.sleep(0.2)
+        released_at = time.monotonic()
+        assert forked == {}
+        release.set()
+        thread.join(_WAIT_S)
+    finally:
+        release.set()
+        writer.join(_WAIT_S)
+        logger.removeHandler(handler)
 
     assert forked["report"] == "child fine"
     assert forked["at"] >= released_at

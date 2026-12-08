@@ -33,7 +33,6 @@ def client():
 async def test_pass_through_without_token(client):
     with patch.object(Dispatcher, "start") as mock_start:
         with HireFire.configure() as config:
-            config.dyno("web")
             config.dyno("worker", lambda: 1.23)
         response = await client.get(
             "/any", headers={"x-request-start": str(int(time.time() * 1000 - 5))}
@@ -46,25 +45,6 @@ async def test_pass_through_without_token(client):
 @pytest.mark.asyncio
 @freeze_time("2000-01-01 00:00:00")
 async def test_samples_without_web_dyno_via_identity(
-    client, set_HIREFIRE_TOKEN, monkeypatch
-):
-    monkeypatch.setenv("DYNO", "web.1")
-    with patch.object(Dispatcher, "start") as mock_start:
-        response = await client.get(
-            "/any", headers={"X-Request-Start": str(int(time.time() * 1000 - 5))}
-        )
-        assert response.status_code == 200
-        assert response.text == "DEFAULT"
-        _ts = int(time.time())
-        assert HireFire.configuration.buffer.flush()["web"]["rqt"] == {
-            _ts: {"sum": float(5), "count": 1}
-        }
-        mock_start.assert_called()
-
-
-@pytest.mark.asyncio
-@freeze_time("2000-01-01 00:00:00")
-async def test_samples_web_and_starts_dispatcher(
     client, set_HIREFIRE_TOKEN, monkeypatch
 ):
     monkeypatch.setenv("DYNO", "web.1")

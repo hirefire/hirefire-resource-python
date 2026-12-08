@@ -1,8 +1,11 @@
 import datetime
 import os
 import signal
+import socket
 import subprocess
 import sys
+import threading
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -101,3 +104,43 @@ def fork_and_report(report, seconds=10):
     finally:
         os.close(read_fd)
     return output.decode()
+
+
+@contextmanager
+def blackhole_server():
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", 0))
+    server.listen(8)
+    port = server.getsockname()[1]
+    connections = []
+    stop = threading.Event()
+
+    def accept_loop():
+        server.settimeout(0.2)
+        while not stop.is_set():
+            try:
+                connection, _ = server.accept()
+                connection.settimeout(None)
+                connections.append(connection)
+            except TimeoutError:
+                continue
+            except OSError:
+                break
+
+    thread = threading.Thread(target=accept_loop, daemon=True)
+    thread.start()
+    try:
+        yield port
+    finally:
+        stop.set()
+        for connection in connections:
+            try:
+                connection.close()
+            except OSError:
+                pass
+        try:
+            server.close()
+        except OSError:
+            pass
+        thread.join(2)

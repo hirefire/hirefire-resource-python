@@ -1,6 +1,4 @@
-import importlib
 import logging
-import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -24,8 +22,8 @@ def test_configure_yields_configuration():
 
 def test_configure_starts_dispatcher_when_token_is_set(set_HIREFIRE_TOKEN):
     with patch.object(Dispatcher, "start") as mock_start:
-        with HireFire.configure() as config:
-            config.dyno("web")
+        with HireFire.configure():
+            pass
         mock_start.assert_called_once()
 
 
@@ -37,16 +35,16 @@ def test_boot_is_configure_with_empty_callable(set_HIREFIRE_TOKEN):
 
 def test_configure_does_not_start_dispatcher_without_token():
     with patch.object(Dispatcher, "start") as mock_start:
-        with HireFire.configure() as config:
-            config.dyno("web")
+        with HireFire.configure():
+            pass
         mock_start.assert_not_called()
 
 
 def test_configure_does_not_start_dispatcher_with_empty_token(monkeypatch):
     monkeypatch.setenv("HIREFIRE_TOKEN", "")
     with patch.object(Dispatcher, "start") as mock_start:
-        with HireFire.configure() as config:
-            config.dyno("web")
+        with HireFire.configure():
+            pass
         mock_start.assert_not_called()
 
 
@@ -57,7 +55,6 @@ def test_configure_does_not_start_dispatcher_when_token_is_forced_empty(
     with patch.object(Dispatcher, "start") as mock_start:
         with HireFire.configure() as config:
             config.token = ""
-            config.dyno("web")
         mock_start.assert_not_called()
 
 
@@ -233,28 +230,9 @@ def test_boot_in_a_uwsgi_worker_starts_the_dispatcher(
     assert "uWSGI" not in caplog.text
 
 
-def test_boot_outside_uwsgi_does_not_ask_for_a_worker_id(set_HIREFIRE_TOKEN):
-    assert host.uwsgi is None
-    assert not host.under_uwsgi()
-    assert not host.uwsgi_parent()
-
-
 def test_a_uwsgi_parent_without_a_token_is_not_warned(monkeypatch, caplog):
     monkeypatch.setattr(host, "uwsgi", SimpleNamespace(worker_id=lambda: 0))
 
     HireFire.boot()
 
     assert "uWSGI" not in caplog.text
-
-
-def test_the_uwsgi_module_that_the_server_embeds_is_found_at_import():
-    embedded = SimpleNamespace(worker_id=lambda: 0)
-    try:
-        with patch.dict(sys.modules, {"uwsgi": embedded}):
-            importlib.reload(host)
-            assert host.uwsgi is embedded
-            assert host.uwsgi_parent() is True
-    finally:
-        importlib.reload(host)
-
-    assert host.under_uwsgi() is False

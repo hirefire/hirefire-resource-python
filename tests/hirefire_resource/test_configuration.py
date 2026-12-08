@@ -365,7 +365,6 @@ def test_heroku_config_var_conflict_warned_only_once(config, monkeypatch, caplog
     monkeypatch.setenv("DYNO", "worker.1")
     monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web")
     caplog.set_level(logging.WARNING)
-    config.dyno("web")
     config.active_cpu_sources()
     config.http_name()
     assert caplog.text.count("app-wide") == 1

@@ -1,58 +1,80 @@
 import time
 from unittest.mock import patch
 
+import httpx
 import pytest
+from django.core.asgi import get_asgi_application
+from django.http import HttpResponse
+from django.test import override_settings
+from django.urls import re_path
 from freezegun import freeze_time
-from quart import Quart
 
 from hirefire_resource import HireFire
 from hirefire_resource.dispatcher import Dispatcher
-from hirefire_resource.middleware.asgi.quart import HireFireMiddleware
+from hirefire_resource.middleware.asgi.django import HireFireMiddleware
 from tests.helpers import set_HIREFIRE_TOKEN  # noqa: F401
 
-app = Quart(__name__)
-app.asgi_app = HireFireMiddleware(app.asgi_app)
-app.config["TESTING"] = True
+
+async def catch_all(request):
+    return HttpResponse("DEFAULT")
 
 
-async def catch_all(path):
-    return "DEFAULT", 200
+urlpatterns = [re_path(r"^.*$", catch_all)]
+
+application = HireFireMiddleware(get_asgi_application())
 
 
-app.add_url_rule("/<path:path>", "catch_all", catch_all)
+@pytest.fixture(autouse=True)
+def app():
+    with override_settings(ROOT_URLCONF=__name__, ALLOWED_HOSTS=["testserver"]):
+        yield
 
 
 @pytest.fixture
 def client():
-    return app.test_client()
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=application), base_url="http://testserver"
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_app_is_passed_under_the_name_that_1_x_gave_it():
+    wrapped = HireFireMiddleware(inner=get_asgi_application())
+    transport = httpx.ASGITransport(app=wrapped)
+
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as c:
+        response = await c.get("/any")
+
+    assert response.text == "DEFAULT"
 
 
 @pytest.mark.asyncio
 async def test_pass_through_without_token(client):
     with patch.object(Dispatcher, "start") as mock_start:
         with HireFire.configure() as config:
-            config.dyno("web")
             config.dyno("worker", lambda: 1.23)
         response = await client.get(
             "/any", headers={"x-request-start": str(int(time.time() * 1000 - 5))}
         )
         assert response.status_code == 200
-        assert (await response.get_data(as_text=True)) == "DEFAULT"
+        assert response.text == "DEFAULT"
         mock_start.assert_not_called()
 
 
-@freeze_time("2000-01-01 00:00:00")
 @pytest.mark.asyncio
+@freeze_time("2000-01-01 00:00:00")
 async def test_samples_without_web_dyno_via_identity(
-    set_HIREFIRE_TOKEN, client, monkeypatch
+    client, set_HIREFIRE_TOKEN, monkeypatch
 ):
     monkeypatch.setenv("DYNO", "web.1")
     with patch.object(Dispatcher, "start") as mock_start:
         response = await client.get(
-            "/any", headers={"X-Request-Start": str(int(time.time() * 1000 - 5))}
+            "/any", headers={"x-request-start": str(int(time.time() * 1000 - 5))}
         )
         assert response.status_code == 200
-        assert (await response.get_data(as_text=True)) == "DEFAULT"
+        assert response.text == "DEFAULT"
         _ts = int(time.time())
         assert HireFire.configuration.buffer.flush()["web"]["rqt"] == {
             _ts: {"sum": float(5), "count": 1}
@@ -60,35 +82,16 @@ async def test_samples_without_web_dyno_via_identity(
         mock_start.assert_called()
 
 
-@freeze_time("2000-01-01 00:00:00")
 @pytest.mark.asyncio
-async def test_samples_web_and_starts_dispatcher(
-    set_HIREFIRE_TOKEN, client, monkeypatch
-):
-    monkeypatch.setenv("DYNO", "web.1")
-    with patch.object(Dispatcher, "start") as mock_start:
-        response = await client.get(
-            "/any", headers={"X-Request-Start": str(int(time.time() * 1000 - 5))}
-        )
-        assert response.status_code == 200
-        assert (await response.get_data(as_text=True)) == "DEFAULT"
-        _ts = int(time.time())
-        assert HireFire.configuration.buffer.flush()["web"]["rqt"] == {
-            _ts: {"sum": float(5), "count": 1}
-        }
-        mock_start.assert_called()
-
-
 @freeze_time("2000-01-01 00:00:00")
-@pytest.mark.asyncio
-async def test_falls_back_to_x_queue_start(set_HIREFIRE_TOKEN, client, monkeypatch):
+async def test_falls_back_to_x_queue_start(client, set_HIREFIRE_TOKEN, monkeypatch):
     monkeypatch.setenv("DYNO", "web.1")
     with patch.object(Dispatcher, "start"):
         response = await client.get(
             "/any", headers={"x-queue-start": str(int(time.time() * 1000 - 5))}
         )
         assert response.status_code == 200
-        assert (await response.get_data(as_text=True)) == "DEFAULT"
+        assert response.text == "DEFAULT"
         _ts = int(time.time())
         assert HireFire.configuration.buffer.flush()["web"]["rqt"] == {
             _ts: {"sum": float(5), "count": 1}

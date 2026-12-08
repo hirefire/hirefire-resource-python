@@ -25,6 +25,10 @@ class TlsRedis:
         threading.Thread(target=self._serve, daemon=True).start()
 
     def stop(self):
+        try:
+            self._listener.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
         self._listener.close()
 
     def _serve(self):
