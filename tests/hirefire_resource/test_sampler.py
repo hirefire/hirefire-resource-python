@@ -335,8 +335,8 @@ def test_a_plan_entry_without_a_local_sampler_of_its_name_warns_once(
     assert sampled(config) == {}
     assert messages(caplog) == [
         '[HireFire] No config.dyno sampler is named "worker", so this process '
-        "samples nothing for it. Check the name, or select an adapter for it in "
-        "the HireFire UI."
+        "samples nothing for it. Check the name, or select a Worker Library for "
+        "it in the HireFire UI."
     ]
     assert caplog.records[0].levelno == logging.WARNING
 
@@ -383,9 +383,9 @@ def test_an_adapter_entry_wins_over_a_local_sampler_of_its_name_and_says_so_once
     assert local == []
     assert sampled(config) == {"worker": {"jqs": [7]}}
     assert messages(caplog) == [
-        '[HireFire] A HireFire UI adapter is configured for "worker", so '
-        'config.dyno("worker") with a local sampler is ignored. You can remove '
-        "that local configuration. The UI adapter is used instead."
+        '[HireFire] A Worker Library is configured for "worker" in the HireFire '
+        'UI, so config.dyno("worker") with a local sampler is ignored. You can '
+        "remove that local configuration. The Worker Library is used instead."
     ]
     assert caplog.records[0].levelno == logging.WARNING
 
