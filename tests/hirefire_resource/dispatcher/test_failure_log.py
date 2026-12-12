@@ -1,4 +1,5 @@
 import logging
+import time
 
 import pytest
 from freezegun import freeze_time
@@ -66,7 +67,6 @@ def test_a_failure_a_minute_after_the_last_line_is_logged_with_the_count(
 
 
 def test_a_recovery_after_two_or_more_failures_is_logged_once(failures, caplog):
-    caplog.set_level(logging.INFO)
     failures.failed(RuntimeError("down"))
     failures.failed(RuntimeError("down"))
 
@@ -80,7 +80,6 @@ def test_a_recovery_after_two_or_more_failures_is_logged_once(failures, caplog):
 
 
 def test_a_recovery_after_one_failure_is_not_logged(failures, caplog):
-    caplog.set_level(logging.INFO)
     failures.failed(RuntimeError("down"))
 
     failures.recovered()
@@ -109,12 +108,15 @@ def test_an_event_that_is_not_an_error_is_recorded_with_its_own_text(failures, c
     ]
 
 
-def test_the_time_between_lines_follows_the_monotonic_clock(failures, caplog, mocker):
-    clock = mocker.patch("time.monotonic", return_value=5000.0)
+def test_the_time_between_lines_follows_the_monotonic_clock(
+    failures, caplog, monkeypatch
+):
+    clock = [5000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
     failures.failed(RuntimeError("down"))
-    clock.return_value = 5059.9
+    clock[0] = 5059.9
     failures.failed(RuntimeError("down"))
-    clock.return_value = 5060.0
+    clock[0] = 5060.0
     failures.failed(RuntimeError("down"))
 
     assert len(lines(caplog)) == 2
