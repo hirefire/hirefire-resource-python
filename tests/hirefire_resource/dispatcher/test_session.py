@@ -287,8 +287,10 @@ def test_lease_unauthorized_does_not_log_error(caplog, session):
     job_queue_pass(session)
     session.report()
 
+    assert lease_requests() == 1
+    assert not session._lease.granted()
     assert bodies == []
-    assert "401" not in caplog.text
+    assert log_messages(caplog, logging.ERROR) == []
 
 
 @mocketize
@@ -350,6 +352,7 @@ def test_an_oversized_payload_without_web_data_drops_without_touching_the_waterm
     session.report()
 
     assert bodies == []
+    assert session._last_rqt_second is None
     assert "Dropped metrics payload" in caplog.text
 
 
@@ -1061,6 +1064,7 @@ def test_honors_a_server_supplied_dispatch_frequency(monkeypatch, session):
         session.report()
     with freeze_time(at(1004)):
         session.report()
+    assert len(bodies) == 1
     with freeze_time(at(1005)):
         session.report()
 
@@ -1167,6 +1171,8 @@ def test_empty_plan_with_local_samplers_still_holds_lease(caplog, session):
 
     job_queue_pass(session)
 
+    assert lease_requests() == 1
+    assert session._lease.granted() is True
     assert "Lease grant dropped" not in caplog.text
 
 

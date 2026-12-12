@@ -210,15 +210,19 @@ def test_the_connection_options_are_read_once_per_entry(load_macros):
     reads = []
     load_macros(
         rq=fake_macro(
+            plan_options=lambda strategy, options: options or {},
+            plan_source=lambda **options: "src",
             plan_connection_options=lambda: reads.append(1) or {},
             job_queue_size=lambda *queues, **options: 1,
             job_queue_working=lambda *queues, **options: 1,
         )
     )
-    sampled = entry(strategy="jql")
+    sampled = entry(strategy="jqs", options={"skip_working": True})
 
-    sampled.samples_working()
-    sampled.working()
+    assert sampled.source() == "src"
+    assert sampled.samples_working() is True
+    assert sampled.working() == 1
+    assert sampled.call() == 1
 
     assert reads == [1]
 

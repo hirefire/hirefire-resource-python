@@ -210,25 +210,47 @@ def test_a_grant_header_with_space_after_its_value_is_a_grant(wire):
     assert wire.wait_for_request(INGEST, containing="jqs")
 
 
-def test_a_grant_header_that_arrives_twice_is_no_grant(wire, frozen_clock):
+def test_a_grant_header_that_arrives_twice_is_no_grant(wire, monkeypatch, frozen_clock):
+    monkeypatch.setattr(Session, "TICK", 0.05)
     wire.lease = raw_grant("true", "true")
+    sampled = []
 
     with HireFire.configure() as config:
-        config.dyno("worker", lambda: 42)
+        config.dyno("worker", lambda: sampled.append(42) or 42)
+    session = HireFire.configuration.dispatcher._session
+    assert session is not None
     wire.wait_for_request(LEASE)
+    wait_until(lambda: session._lease._ttl == 5)
+    time.sleep(Session.TICK * 2)
+
+    assert not session._lease.granted()
+    assert sampled == []
     HireFire.configuration.stop_dispatcher()
 
+    assert sampled == []
     assert wire.server.paths() == [LEASE]
 
 
 def test_a_process_that_is_not_granted_the_lease_reports_no_job_metrics(
-    wire, frozen_clock
+    wire, monkeypatch, frozen_clock
 ):
+    monkeypatch.setattr(Session, "TICK", 0.05)
+    wire.lease = {**NO_GRANT, "body": json.dumps(WORKER_PLAN)}
+    sampled = []
+
     with HireFire.configure() as config:
-        config.dyno("worker", lambda: 42)
+        config.dyno("worker", lambda: sampled.append(42) or 42)
+    session = HireFire.configuration.dispatcher._session
+    assert session is not None
     wire.wait_for_request(LEASE)
+    wait_until(lambda: session._lease._ttl == 5)
+    time.sleep(Session.TICK * 2)
+
+    assert not session._lease.granted()
+    assert sampled == []
     HireFire.configuration.stop_dispatcher()
 
+    assert sampled == []
     assert wire.server.paths() == [LEASE]
 
 

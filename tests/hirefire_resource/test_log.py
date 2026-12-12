@@ -113,7 +113,9 @@ def test_a_script_that_configures_logging_after_the_import_gets_the_lines_in_its
 def test_a_script_that_logs_from_warning_up_gets_no_info_line():
     result = boot_in_a_new_process("import logging\nlogging.basicConfig()")
 
-    assert "HireFire" not in result.stdout + result.stderr
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert result.stderr == ""
 
 
 def test_a_logging_configuration_that_disables_existing_loggers_keeps_the_lines():

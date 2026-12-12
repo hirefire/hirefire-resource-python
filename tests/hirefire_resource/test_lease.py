@@ -101,16 +101,36 @@ def test_silently_denied_on_unauthorized():
 
 
 def test_transport_failure_demotes_and_waits_a_full_ttl():
-    with patch.object(
-        Client, "request_lease", side_effect=RequestError("Network error")
-    ) as request_lease:
+    headers = email.message.Message()
+    headers["HireFire-Lease-Granted"] = "true"
+    headers["HireFire-Lease-TTL"] = "15"
+    granted = ClientResponse(200, headers, "")
+
+    with (
+        freeze_time(at(1000)) as clock,
+        patch.object(
+            Client,
+            "request_lease",
+            side_effect=[granted, RequestError("Network error"), granted],
+        ) as request_lease,
+    ):
         lease = Lease(HireFire.configuration)
+        lease.request_if_due(hold=lambda _plan: True)
+        assert lease.granted()
+
+        clock.move_to(at(1015))
         with pytest.raises(RequestError):
             lease.request_if_due(hold=lambda _plan: True)
         assert not lease.granted()
 
+        clock.move_to(at(1029))
         lease.request_if_due(hold=lambda _plan: True)
-        assert request_lease.call_count == 1
+        assert request_lease.call_count == 2
+
+        clock.move_to(at(1030))
+        lease.request_if_due(hold=lambda _plan: True)
+        assert request_lease.call_count == 3
+        assert lease.granted()
 
 
 @mocketize
@@ -932,6 +952,7 @@ def test_unauthorized_ignores_frequency_and_ttl_headers():
     lease.request_if_due(hold=lambda _plan: True)
     assert not lease.granted()
     assert lease.sample_frequency == 15
+    assert lease._ttl == 15
 
 
 @mocketize
@@ -953,7 +974,6 @@ def test_forked_child_reissues_identity_and_re_requests_the_lease():
     lease.request_if_due(hold=lambda _plan: True)
     assert lease.granted()
     original_process_id = lease.process_id
-    lease._expires_at = 0
 
     polled_ids: list[str] = []
     real_request = lease._client.request_lease

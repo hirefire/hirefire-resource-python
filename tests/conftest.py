@@ -75,13 +75,13 @@ _HIREFIRE_ENV = [
 @pytest.fixture(autouse=True)
 def no_celery_app_of_the_process(monkeypatch):
     state = sys.modules.get("celery._state")
-    if state is None:
-        yield
-        return
-
-    monkeypatch.setattr(state, "_get_active_apps", tuple)
+    if state is not None:
+        monkeypatch.setattr(state, "_get_active_apps", tuple)
     yield
-    sys.modules["hirefire_resource.macro.celery"]._followed_apps.clear()
+    macro = sys.modules.get("hirefire_resource.macro.celery")
+    followed = getattr(macro, "_followed_apps", None)
+    if followed is not None:
+        followed.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -171,13 +171,15 @@ def tls_redis(tmp_path):
 def load_macros(monkeypatch):
     from hirefire_resource import plan
 
-    def load(**macros):
-        monkeypatch.setattr(plan, "load_macro", macros.get)
-        for name, macro in macros.items():
-            if macro is not None and not isinstance(macro, Exception):
-                monkeypatch.setitem(sys.modules, plan.ADAPTERS[name], macro)
+    with monkeypatch.context() as scoped:
 
-    return load
+        def load(**macros):
+            scoped.setattr(plan, "load_macro", macros.get)
+            for name, macro in macros.items():
+                if macro is not None and not isinstance(macro, Exception):
+                    scoped.setitem(sys.modules, plan.ADAPTERS[name], macro)
+
+        yield load
 
 
 @pytest.fixture

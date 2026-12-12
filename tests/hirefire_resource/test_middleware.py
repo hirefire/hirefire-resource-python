@@ -174,11 +174,19 @@ def test_request_start_from_scope_prefers_x_request_start_over_x_queue_start():
     assert request_start_from_scope(scope) == "1700000000000"
 
 
-def test_process_request_queue_time_extract_failures_are_swallowed(set_HIREFIRE_TOKEN):
+def test_process_request_queue_time_extract_failures_are_swallowed(
+    set_HIREFIRE_TOKEN, caplog
+):
+    called = []
+
     def boom():
+        called.append(True)
         raise AttributeError("bad headers")
 
     process_request_queue_time(extract=boom)
+
+    assert called == [True]
+    assert "[HireFire] Middleware error: AttributeError: bad headers" in caplog.text
 
 
 def test_request_start_from_environ_reads_x_queue_start_when_request_start_is_absent():

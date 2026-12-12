@@ -540,15 +540,21 @@ def test_retries_a_kept_connection_only_once(server, client):
 
 
 def test_a_retry_shares_the_timeout_of_its_request(server):
-    replies(server, {"status": 200, "after": "close"}, {"then": "stall"})
-    client = Client(HireFire.configuration, timeout=0.3)
+    replies(
+        server,
+        {"status": 200},
+        {"delay": 0.25, "then": "close"},
+        {"then": "stall"},
+    )
+    client = Client(HireFire.configuration, timeout=0.4)
     client.submit_samples("[]")
 
     elapsed = seconds_until_failure(
         lambda: client.submit_samples("[]"), "Request timed out."
     )
 
-    assert 0.3 <= elapsed < 2
+    assert server.accepted == 2
+    assert 0.4 <= elapsed < 0.55
 
 
 def test_opens_a_fresh_connection_in_a_forked_child(server, client):

@@ -325,26 +325,49 @@ def test_concurrent_start_during_stop_is_rejected_then_retryable_even_if_a_start
     dispatcher = HireFire.configuration.dispatcher
     assert dispatcher.start()
 
+    in_stop = threading.Event()
+    release_stop = threading.Event()
+    session = dispatcher._session
+    assert session is not None
+    real_halt = session.halt
+
+    def paused_halt(*args, **kwargs):
+        in_stop.set()
+        release_stop.wait(5)
+        return real_halt(*args, **kwargs)
+
+    session.halt = paused_halt
+
     stop_done = threading.Event()
     results: list[bool] = []
+    results_lock = threading.Lock()
 
     def stopper():
         dispatcher.stop()
         stop_done.set()
 
     def starter():
-        results.append(dispatcher.start())
+        started = dispatcher.start()
+        with results_lock:
+            results.append(started)
 
     stop_thread = threading.Thread(target=stopper)
-    starters = [threading.Thread(target=starter) for _ in range(8)]
     stop_thread.start()
+    assert in_stop.wait(5)
+    assert dispatcher._stopping is True
+    assert dispatcher.start() is False
+
+    starters = [threading.Thread(target=starter) for _ in range(8)]
     for thread in starters:
         thread.start()
+    release_stop.set()
     stop_thread.join(5)
     for thread in starters:
         thread.join(5)
 
     assert stop_done.is_set()
+    assert len(results) == 8
+    assert results.count(True) <= 1
     dispatcher.stop()
     assert not dispatcher.running()
     assert dispatcher.start()

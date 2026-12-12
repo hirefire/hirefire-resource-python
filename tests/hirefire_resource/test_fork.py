@@ -322,10 +322,18 @@ def test_after_fork_in_parent_logs_stop_failure(monkeypatch, caplog):
     assert "stop failed" in caplog.text
 
 
-def test_install_fork_hooks_is_idempotent():
+def test_install_fork_hooks_is_idempotent(monkeypatch):
+    registered = []
+    monkeypatch.setattr(HireFire, "_fork_hooks_installed", False)
+    monkeypatch.setattr(
+        os, "register_at_fork", lambda **hooks: registered.append(hooks)
+    )
+
     HireFire.install_fork_hooks()
     HireFire.install_fork_hooks()
-    assert HireFire._fork_hooks_installed
+
+    assert HireFire._fork_hooks_installed is True
+    assert len(registered) == 1
 
 
 def test_no_fork_hook_is_installed_where_the_platform_has_none(monkeypatch):

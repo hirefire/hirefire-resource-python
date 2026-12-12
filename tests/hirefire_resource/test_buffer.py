@@ -1,6 +1,7 @@
 import threading
 import time
 
+import pytest
 from freezegun import freeze_time
 
 from hirefire_resource.buffer import Buffer
@@ -164,10 +165,10 @@ def test_repopulate_clamps_to_sample_count_limit():
     limit = Buffer.SAMPLE_COUNT_LIMIT
     with freeze_time(at(100)):
         buffer.repopulate("web", "rqt", {100: {"sum": float(limit), "count": limit}})
-        buffer.repopulate("web", "rqt", {100: {"sum": 100.0, "count": 100}})
+        buffer.repopulate("web", "rqt", {100: {"sum": 3.0 * limit, "count": limit}})
         bucket = buffer.flush()["web"]["rqt"][100]
         assert bucket["count"] == limit
-        assert abs(bucket["sum"] / bucket["count"] - 1.0) < 0.001
+        assert bucket["sum"] == pytest.approx(2.0 * limit)
 
 
 def test_repopulate_decodes_sum_count_through_shared_rqt_parts():

@@ -41,11 +41,19 @@ def test_a_module_outside_the_adapter_list_does_not_count_as_a_loaded_library():
 
 
 def test_importing_the_plan_does_not_import_a_job_library():
-    before = set(sys.modules)
-
-    importlib.reload(plan)
-
-    assert {name for name in HOSTS if name in sys.modules} <= before
+    removed = {
+        key: sys.modules.pop(key)
+        for key in list(sys.modules)
+        if key.split(".")[0] in HOSTS or key.startswith("hirefire_resource.macro.")
+    }
+    try:
+        importlib.reload(plan)
+        assert not (set(HOSTS) & set(sys.modules))
+        assert not any(
+            key.startswith("hirefire_resource.macro.") for key in sys.modules
+        )
+    finally:
+        sys.modules.update(removed)
 
 
 def test_nothing_imports_a_library_that_the_host_has_not_loaded():
