@@ -3,14 +3,14 @@ from paver.tasks import needs, task
 
 
 @task
-@needs(["format", "test"])
+@needs(["test", "check"])
 def default():
     pass
 
 
 @task
 def test():
-    sh("poetry run tox")
+    sh("env -u FORCE_COLOR poetry run tox")
 
 
 @task
