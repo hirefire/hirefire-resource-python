@@ -142,18 +142,35 @@ def _seed_working(
     client: redis.Redis,
     queue: str,
     *,
+    age_s: float = 120,
     namespace: str = NAMESPACE,
 ) -> None:
     mid = str(uuid.uuid4())
-    body = _encode(queue=queue, options={"redis_message_id": mid})
+    ts = int(time.time() * 1000) - int(age_s * 1000)
+    body = _encode(
+        queue=queue,
+        options={"redis_message_id": mid},
+        message_timestamp=ts,
+    )
     client.hset(f"{namespace}:{queue}.msgs", mid, body)
     client.sadd(f"{namespace}:__acks__.worker-1.{queue}", mid)
 
 
-def _seed_xq(client: redis.Redis, queue: str, *, namespace: str = NAMESPACE) -> None:
+def _seed_xq(
+    client: redis.Redis,
+    queue: str,
+    *,
+    age_s: float = 120,
+    namespace: str = NAMESPACE,
+) -> None:
     mid = str(uuid.uuid4())
-    body = _encode(queue=queue, options={"redis_message_id": mid})
-    client.zadd(f"{namespace}:{queue}.XQ", {mid: time.time() * 1000})
+    ts = int(time.time() * 1000) - int(age_s * 1000)
+    body = _encode(
+        queue=queue,
+        options={"redis_message_id": mid},
+        message_timestamp=ts,
+    )
+    client.zadd(f"{namespace}:{queue}.XQ", {mid: ts})
     client.hset(f"{namespace}:{queue}.XQ.msgs", mid, body)
 
 
@@ -255,6 +272,8 @@ def test_job_queue_size_dedupes_and_canonicalizes_dq_suffix():
     client = redis.Redis.from_url(redis_url)
     try:
         _seed_live(client, "default", count=2)
+        _seed_delayed(client, "default", eta_offset_s=60)
+        assert job_queue_size("default.DQ", broker_url=redis_url) == 2
         assert (
             job_queue_size(
                 "default", " default ", "default", "default.DQ", broker_url=redis_url
@@ -1468,10 +1487,20 @@ def test_a_delayed_message_that_a_worker_moved_to_the_queue_waits_from_that_move
     worker = dramatiq.Worker(broker, worker_threads=1)
     worker.start()
     try:
-        wait_until(
-            lambda: broker.client.llen(f"{NAMESPACE}:{queue}") == 1,
-            seconds=10.0,
-        )
+
+        def moved_to_head():
+            if broker.client.llen(f"{NAMESPACE}:{queue}.DQ") != 0:
+                return False
+            if broker.client.llen(f"{NAMESPACE}:{queue}") != 1:
+                return False
+            mid = broker.client.lindex(f"{NAMESPACE}:{queue}", 0)
+            if not mid:
+                return False
+            body = broker.client.hget(f"{NAMESPACE}:{queue}.msgs", mid)
+            decoded = dramatiq_macro._decode_message(body)
+            return getattr(decoded, "actor_name", None) == "work"
+
+        wait_until(moved_to_head, seconds=10.0)
 
         assert job_queue_size(queue, broker=broker) == 1
         assert job_queue_latency(queue, broker=broker) < 30
@@ -1958,7 +1987,10 @@ def test_rabbitmq_xq_not_counted_as_waiting():
             channel.basic_publish(
                 exchange="",
                 routing_key=f"{queue}.XQ",
-                body=_encode(queue=queue),
+                body=_encode(
+                    queue=queue,
+                    message_timestamp=int(time.time() * 1000) - 120_000,
+                ),
                 mandatory=True,
             )
             xq_count = channel.queue_declare(
@@ -1981,6 +2013,7 @@ def test_rabbitmq_xq_not_counted_as_waiting():
 def test_rabbitmq_samples_only_main_queue_names_not_dq_or_xq(monkeypatch):
     declared: list[tuple[str, bool]] = []
     got: list[tuple[str, bool]] = []
+    nacked: list[tuple[int, bool]] = []
 
     class Method:
         message_count = 3
@@ -2005,8 +2038,7 @@ def test_rabbitmq_samples_only_main_queue_names_not_dq_or_xq(monkeypatch):
             return Method(), None, body
 
         def basic_nack(self, delivery_tag, requeue=False):
-            assert requeue is True
-            assert delivery_tag == 1
+            nacked.append((delivery_tag, requeue))
 
     class Connection:
         is_open = True
@@ -2024,6 +2056,7 @@ def test_rabbitmq_samples_only_main_queue_names_not_dq_or_xq(monkeypatch):
 
     assert job_queue_size("orders", "mail", broker_url=amqp_url) == 6
     assert job_queue_latency("orders", broker_url=amqp_url) == pytest.approx(90, abs=5)
+    assert nacked == [(1, True)]
 
     assert {(name, passive) for name, passive in declared} == {
         ("orders", True),
@@ -2039,6 +2072,7 @@ def test_rabbitmq_samples_only_main_queue_names_not_dq_or_xq(monkeypatch):
 def test_rabbitmq_multi_queue_latency_max(monkeypatch):
     ages = {"slow": 200, "fast": 40}
     got: list[str] = []
+    nacked: list[tuple[int, bool]] = []
 
     class Method:
         def __init__(self, tag):
@@ -2059,7 +2093,7 @@ def test_rabbitmq_multi_queue_latency_max(monkeypatch):
             return Method(self._tag), None, body
 
         def basic_nack(self, delivery_tag, requeue=False):
-            assert requeue is True
+            nacked.append((delivery_tag, requeue))
 
     class Connection:
         is_open = True
@@ -2078,6 +2112,7 @@ def test_rabbitmq_multi_queue_latency_max(monkeypatch):
         200, abs=5
     )
     assert set(got) == {"fast", "slow"}
+    assert nacked == [(1, True), (2, True)]
 
 
 def test_rabbitmq_url_owned_connection_closed(monkeypatch):
@@ -2219,7 +2254,7 @@ def test_unreachable_amqp_raises():
 
 
 def test_rabbitmq_latency_always_rejects_even_when_reject_raises(monkeypatch):
-    rejected = {"n": 0}
+    nacked: list[tuple[int, bool]] = []
 
     class Method:
         delivery_tag = 7
@@ -2235,9 +2270,7 @@ def test_rabbitmq_latency_always_rejects_even_when_reject_raises(monkeypatch):
             return Method(), None, body
 
         def basic_nack(self, delivery_tag, requeue=False):
-            rejected["n"] += 1
-            assert delivery_tag == 7
-            assert requeue is True
+            nacked.append((delivery_tag, requeue))
             raise RuntimeError("channel closed mid-reject")
 
     class Connection:
@@ -2254,7 +2287,7 @@ def test_rabbitmq_latency_always_rejects_even_when_reject_raises(monkeypatch):
     )
 
     assert job_queue_latency("default", broker_url=amqp_url) == pytest.approx(30, abs=5)
-    assert rejected["n"] == 1
+    assert nacked == [(7, True)]
 
 
 class ChannelsOfABrokerWithoutTheQueueGone:
@@ -2804,7 +2837,6 @@ def test_owned_amqp_latency_times_out_on_blackhole(monkeypatch):
 
 
 def test_plan_drops_sample_when_dramatiq_amqp_handshake_times_out(monkeypatch, caplog):
-    caplog.set_level(logging.ERROR)
     monkeypatch.setattr(dramatiq_macro, "_SAMPLE_AMQP_TIMEOUT", 0.3)
     with blackhole_server() as port:
         url = f"amqp://user:secret@127.0.0.1:{port}//"
@@ -2822,4 +2854,5 @@ def test_plan_drops_sample_when_dramatiq_amqp_handshake_times_out(monkeypatch, c
     data = HireFire.configuration.buffer.flush()
     assert data.get("worker", {}).get("jqs") is None
     assert "raised" in caplog.text
+    assert "amqp://***@127.0.0.1:" in caplog.text
     assert "secret" not in caplog.text

@@ -50,6 +50,7 @@ from tests.helpers import (
     missing_public_names,
     sample_plan,
     threads_named,
+    wait_until,
 )
 
 redis_url = f"redis://127.0.0.1:{os.environ.get('REDIS_PORT', '6379')}/0"
@@ -726,10 +727,7 @@ def test_job_queue_size_with_mismatched_priority_arguments(celery_app):
             Queue(queue_name, queue_arguments={"x-max-priority": 10}),
         ]
 
-        result_wrong = job_queue_size(
-            queue_name, celery_app=wrong_app, skip_working=True
-        )
-        assert result_wrong in [0, 2]
+        _assert_size(2, queue_name, celery_app=wrong_app, skip_working=True)
 
         correct_app = Celery(broker=broker_url)
         correct_app.conf.task_queues = [
@@ -1540,6 +1538,15 @@ def test_job_queue_size_counts_the_tasks_a_real_worker_holds(celery_app, monkeyp
             queue="celery",
             eta=datetime.now(UTC) + timedelta(seconds=2),
         )
+        _assert_size(0, "celery", broker_url=broker_url, skip_working=True)
+        wait_until(
+            lambda: job_queue_working("celery", celery_app=celery_app) == 4,
+            seconds=30.0,
+        )
+        wait_until(
+            lambda: job_queue_working("celery", broker_url=broker_url) == 4,
+            seconds=30.0,
+        )
         _assert_size(4, "celery", celery_app=celery_app)
         _assert_size(4, "celery", broker_url=broker_url)
 
@@ -1613,6 +1620,27 @@ def test_resolve_broker_url_multi_key_precedence(monkeypatch):
 
     monkeypatch.delenv("AMQP_URL")
     assert _resolve_broker_url(None) == "amqp://rabbitmq-url"
+
+    monkeypatch.delenv("RABBITMQ_URL")
+    assert _resolve_broker_url(None) == "amqp://bigwig"
+
+    monkeypatch.delenv("RABBITMQ_BIGWIG_URL")
+    assert _resolve_broker_url(None) == "amqp://cloudamqp"
+
+    monkeypatch.delenv("CLOUDAMQP_URL")
+    assert _resolve_broker_url(None) == "rediss://redis-tls/0"
+
+    monkeypatch.delenv("REDIS_TLS_URL")
+    assert _resolve_broker_url(None) == "redis://redis-url/0"
+
+    monkeypatch.delenv("REDIS_URL")
+    assert _resolve_broker_url(None) == "redis://redistogo/0"
+
+    monkeypatch.delenv("REDISTOGO_URL")
+    assert _resolve_broker_url(None) == "redis://rediscloud/0"
+
+    monkeypatch.delenv("REDISCLOUD_URL")
+    assert _resolve_broker_url(None) == "redis://openredis/0"
 
 
 def test_without_a_url_in_the_environment_the_local_rabbitmq_is_read(monkeypatch):
@@ -2349,7 +2377,7 @@ def test_owned_redis_size_times_out_on_blackhole(monkeypatch):
     with blackhole_server() as port:
         url = f"redis://127.0.0.1:{port}/0"
         assert_sample_bounded(
-            lambda: job_queue_size("celery", broker_url=url), allow_zero=True
+            lambda: job_queue_size("celery", broker_url=url, skip_working=True)
         )
 
 
@@ -2357,9 +2385,7 @@ def test_owned_redis_latency_times_out_on_blackhole(monkeypatch):
     monkeypatch.setattr("hirefire_resource.macro.celery._SAMPLE_BROKER_TIMEOUT", 0.3)
     with blackhole_server() as port:
         url = f"redis://127.0.0.1:{port}/0"
-        assert_sample_bounded(
-            lambda: job_queue_latency("celery", broker_url=url), allow_zero=True
-        )
+        assert_sample_bounded(lambda: job_queue_latency("celery", broker_url=url))
 
 
 def test_owned_amqp_size_times_out_on_blackhole(monkeypatch):
@@ -2367,7 +2393,7 @@ def test_owned_amqp_size_times_out_on_blackhole(monkeypatch):
     with blackhole_server() as port:
         url = f"amqp://guest:guest@127.0.0.1:{port}//"
         assert_sample_bounded(
-            lambda: job_queue_size("celery", broker_url=url), allow_zero=True
+            lambda: job_queue_size("celery", broker_url=url, skip_working=True)
         )
 
 
@@ -2413,9 +2439,6 @@ def test_an_app_a_plan_follows_times_out_on_blackhole(monkeypatch, scheme):
         options = _follow(monkeypatch, app)
 
         assert_sample_bounded(
-            lambda: job_queue_size("celery", skip_working=True, **options),
-            allow_zero=True,
+            lambda: job_queue_size("celery", skip_working=True, **options)
         )
-        assert_sample_bounded(
-            lambda: job_queue_latency("celery", **options), allow_zero=True
-        )
+        assert_sample_bounded(lambda: job_queue_latency("celery", **options))

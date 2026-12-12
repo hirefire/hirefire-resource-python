@@ -53,12 +53,13 @@ class RaisingInspect:
 
 
 class FakeControl:
-    def __init__(self, inspect=None, error=None, gate=None):
+    def __init__(self, inspect=None, error=None, gate=None, delay=0.0):
         self.inspect_calls = []
         self.started_at = []
         self.reply = inspect if inspect is not None else FakeInspect()
         self.error = error
         self.gate = gate
+        self.delay = delay
         self.mailbox = SimpleNamespace(
             producer_pool=object(), unclaimed={"ticket": ["late reply"]}
         )
@@ -66,6 +67,8 @@ class FakeControl:
     def inspect(self, **kwargs):
         self.inspect_calls.append(kwargs)
         self.started_at.append(time.monotonic())
+        if self.delay:
+            time.sleep(self.delay)
         if self.gate is not None:
             self.gate.wait(_WAIT_S)
         if self.error is not None:
@@ -525,14 +528,14 @@ def test_one_thread_per_broker_url_for_owned_apps():
 
 def test_the_next_pass_starts_one_interval_after_the_last_one_started(monkeypatch):
     monkeypatch.setattr(celery_macro, "_HELD_TASKS_REFRESH_INTERVAL", 0.2)
-    app = FakeApp()
+    app = FakeApp(FakeControl(delay=0.1))
 
     _count_when_ready(app, None, {"celery"})
     wait_until(lambda: len(app.control.started_at) >= 3, seconds=_WAIT_S)
 
     first, second, third = app.control.started_at[:3]
-    assert second - first >= 0.19
-    assert third - second >= 0.19
+    assert 0.18 <= second - first < 0.28
+    assert 0.18 <= third - second < 0.28
 
 
 def test_the_thread_stops_when_no_call_has_asked_for_the_idle_timeout(monkeypatch):

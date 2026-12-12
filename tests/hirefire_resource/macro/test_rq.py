@@ -97,9 +97,7 @@ def test_job_queue_latency_with_scheduled_jobs():
     assert job_queue_latency("default", redis_url=redis_url) == pytest.approx(
         450, abs=10
     )
-    assert job_queue_latency("critical", redis_url=redis_url) == pytest.approx(
-        0, abs=10
-    )
+    assert job_queue_latency("critical", redis_url=redis_url) == 0.0
 
 
 @pytest.mark.asyncio
@@ -115,9 +113,7 @@ async def test_async_job_queue_latency():
     assert await async_job_queue_latency(
         "default", redis_url=redis_url
     ) == pytest.approx(200, abs=10)
-    assert await async_job_queue_latency(
-        "critical", redis_url=redis_url
-    ) == pytest.approx(0, abs=10)
+    assert await async_job_queue_latency("critical", redis_url=redis_url) == 0.0
 
 
 def test_job_queue_size_default_redis_url():
@@ -331,16 +327,17 @@ def test_job_queue_latency_scheduled_due_age_and_empty_edge():
 def test_job_queue_latency_excludes_wip_and_future_scheduled():
     r = Redis.from_url(redis_url)
     now = time.time()
+    old_enqueued_at = datetime.fromtimestamp(now - 500, UTC).isoformat()
 
-    r.zadd(
-        "rq:scheduled:default",
-        {
-            "due-job": now - 40,
-            "future-job": now + 200,
-        },
-    )
+    r.hset("rq:job:working-job", "enqueued_at", old_enqueued_at)
+    r.hset("rq:job:future-job", "enqueued_at", old_enqueued_at)
+    r.zadd("rq:scheduled:default", {"future-job": now + 200})
     r.zadd("rq:wip:default", {"working-job": int(now) + 90})
     r.sadd("rq:queues", "rq:queue:default")
+
+    assert job_queue_latency("default", redis_url=redis_url) == 0.0
+
+    r.zadd("rq:scheduled:default", {"due-job": now - 40})
 
     assert job_queue_latency("default", redis_url=redis_url) == pytest.approx(40, abs=1)
     assert job_queue_latency(redis_url=redis_url) == pytest.approx(40, abs=1)
@@ -590,6 +587,15 @@ def test_resolve_redis_url_multi_key_precedence(monkeypatch):
 
     monkeypatch.delenv("REDIS_TLS_URL")
     assert _resolve_redis_url(None) == "redis://redis-url/0"
+
+    monkeypatch.delenv("REDIS_URL")
+    assert _resolve_redis_url(None) == "redis://redistogo/0"
+
+    monkeypatch.delenv("REDISTOGO_URL")
+    assert _resolve_redis_url(None) == "redis://rediscloud/0"
+
+    monkeypatch.delenv("REDISCLOUD_URL")
+    assert _resolve_redis_url(None) == "redis://openredis/0"
 
 
 def test_a_blank_variable_of_the_redis_ladder_is_absent(monkeypatch):

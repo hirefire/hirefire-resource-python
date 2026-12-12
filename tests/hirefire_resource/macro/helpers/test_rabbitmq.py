@@ -14,8 +14,15 @@ def test_a_404_no_queue_error_is_recognized_and_warns_once_per_queue(caplog):
 
     assert rabbitmq_queue_missing(error, "missing") is True
     assert rabbitmq_queue_missing(error, "missing") is True
+    assert rabbitmq_queue_missing(error, "other") is True
+    assert rabbitmq_queue_missing(error, "other") is True
     assert [record.getMessage() for record in caplog.records] == [
-        '[HireFire] RabbitMQ queue "missing" does not exist. It counts as 0 messages.'
+        '[HireFire] RabbitMQ queue "missing" does not exist. It counts as 0 messages.',
+        '[HireFire] RabbitMQ queue "other" does not exist. It counts as 0 messages.',
+    ]
+    assert [record.levelno for record in caplog.records] == [
+        logging.WARNING,
+        logging.WARNING,
     ]
 
 
