@@ -3,7 +3,7 @@ import socket
 import struct
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 REASONS = {
     200: "OK",
@@ -21,7 +21,6 @@ class Request:
     path: str
     headers: list
     body: str
-    at: float = field(default_factory=time.monotonic)
 
     def header(self, name):
         for key, value in self.headers:

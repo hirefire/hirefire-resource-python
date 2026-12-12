@@ -14,6 +14,7 @@ from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.middleware.wsgi.flask import HireFireMiddleware
 from hirefire_resource.version import VERSION
 from tests.fake_server import FakeServer
+from tests.helpers import log_messages, wait_until
 from tests.tls_redis import self_signed_context
 
 EPOCH = 1_767_225_600
@@ -88,14 +89,6 @@ def wire(monkeypatch, fake_server):
 @pytest.fixture
 def frozen_clock(monkeypatch):
     monkeypatch.setattr(time, "time", lambda: float(EPOCH))
-
-
-def errors(caplog):
-    return [
-        record.getMessage()
-        for record in caplog.records
-        if record.levelno >= logging.ERROR
-    ]
 
 
 def test_the_first_request_of_a_web_process_carries_its_request_queue_time(
@@ -177,7 +170,7 @@ def test_a_sampler_that_returns_a_decimal_or_a_fraction_reports_it_as_a_number(
     assert re.fullmatch(
         r'\[\{"name":"worker","metrics":\{"jqs":\{"\d{10}":7\.5\}\}\}\]', ingest.body
     )
-    assert errors(caplog) == []
+    assert log_messages(caplog, logging.ERROR) == []
 
 
 def test_a_plan_that_asks_for_a_trace_gets_one_with_the_sample(wire):
@@ -341,8 +334,10 @@ def test_a_failed_dispatch_is_logged_and_the_next_one_succeeds(
     wire.wait_for("a second dispatch", lambda: wire.server.paths().count(INGEST) >= 2)
 
     assert HireFire.configuration.dispatcher.running()
-    assert [line for line in errors(caplog) if "Dispatch error" in line]
-    assert len(errors(caplog)) == 1
+    assert [
+        line for line in log_messages(caplog, logging.ERROR) if "Dispatch error" in line
+    ]
+    assert len(log_messages(caplog, logging.ERROR)) == 1
 
 
 def test_a_rejected_token_is_not_logged(wire, monkeypatch, caplog):
@@ -353,7 +348,7 @@ def test_a_rejected_token_is_not_logged(wire, monkeypatch, caplog):
     wire.wait_for("a second dispatch", lambda: wire.server.paths().count(INGEST) >= 2)
 
     assert HireFire.configuration.dispatcher.running()
-    assert errors(caplog) == []
+    assert log_messages(caplog, logging.ERROR) == []
 
 
 def test_a_refused_connection_is_logged_and_leaves_the_dispatcher_running(
@@ -368,11 +363,11 @@ def test_a_refused_connection_is_logged_and_leaves_the_dispatcher_running(
     monkeypatch.setenv("HIREFIRE_DATA_URL", f"http://127.0.0.1:{address[1]}")
 
     HireFire.boot()
-    deadline = time.monotonic() + 5
-    while not errors(caplog) and time.monotonic() < deadline:
-        time.sleep(0.01)
+    wait_until(lambda: log_messages(caplog, logging.ERROR), seconds=5.0)
 
-    assert [line for line in errors(caplog) if "Dispatch error" in line]
+    assert [
+        line for line in log_messages(caplog, logging.ERROR) if "Dispatch error" in line
+    ]
     assert HireFire.configuration.dispatcher.running()
 
 
@@ -384,9 +379,9 @@ def test_a_server_whose_certificate_cannot_be_verified_receives_no_request(
     monkeypatch.setenv("DYNO", "web.1")
 
     HireFire.boot()
-    wire.wait_for("a failed dispatch", lambda: errors(caplog))
+    wire.wait_for("a failed dispatch", lambda: log_messages(caplog, logging.ERROR))
 
-    assert errors(caplog)[0].startswith(
+    assert log_messages(caplog, logging.ERROR)[0].startswith(
         "[HireFire] Dispatch error: RequestError: Network error "
         "(SSLCertVerificationError: "
     )
@@ -436,9 +431,7 @@ def test_a_failed_lease_request_is_logged_and_leaves_the_dispatcher_running(
     with HireFire.configure() as config:
         config.dyno("worker", lambda: 42)
     wire.wait_for_request(LEASE)
-    deadline = time.monotonic() + 5
-    while not errors(caplog) and time.monotonic() < deadline:
-        time.sleep(0.01)
+    wire.wait_for("a failed lease request", lambda: log_messages(caplog, logging.ERROR))
 
-    assert errors(caplog)
+    assert log_messages(caplog, logging.ERROR)
     assert HireFire.configuration.dispatcher.running()

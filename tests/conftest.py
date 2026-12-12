@@ -180,6 +180,14 @@ def load_macros(monkeypatch):
     return load
 
 
+@pytest.fixture
+def set_HIREFIRE_TOKEN(reset_hirefire, monkeypatch):
+    from tests.helpers import HIREFIRE_TOKEN
+
+    monkeypatch.setenv("HIREFIRE_TOKEN", HIREFIRE_TOKEN)
+    return HIREFIRE_TOKEN
+
+
 @pytest.fixture(autouse=True)
 def capture_hirefire_logs(caplog):
     caplog.set_level(logging.INFO, logger="hirefire_resource")

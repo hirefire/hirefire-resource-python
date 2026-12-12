@@ -1,9 +1,9 @@
-import logging
 import time
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from freezegun import freeze_time
 
 from hirefire_resource import HireFire, host, identity
 from hirefire_resource.dispatcher import Dispatcher
@@ -13,9 +13,12 @@ from hirefire_resource.middleware import (
     mark_measured,
     process_request_queue_time,
 )
-from hirefire_resource.middleware.asgi import request_start_from_scope
+from hirefire_resource.middleware.asgi import (
+    HireFireMiddleware,
+    request_start_from_scope,
+)
 from hirefire_resource.middleware.wsgi import request_start_from_environ
-from tests.helpers import set_HIREFIRE_TOKEN  # noqa: F401
+from tests.helpers import at
 
 
 def recent_request_start():
@@ -26,7 +29,6 @@ def test_an_internal_failure_does_not_break_the_request(
     set_HIREFIRE_TOKEN, caplog, monkeypatch
 ):
     monkeypatch.setenv("DYNO", "web.1")
-    caplog.set_level(logging.ERROR)
     with patch.object(Dispatcher, "start"):
         HireFire.boot()
 
@@ -94,7 +96,6 @@ def test_a_raising_http_source_sample_does_not_start_the_dispatcher(
     set_HIREFIRE_TOKEN, caplog, monkeypatch
 ):
     monkeypatch.setenv("DYNO", "web.1")
-    caplog.set_level(logging.ERROR)
 
     class Boom:
         def sample(self, _value):
@@ -193,24 +194,19 @@ def test_request_start_from_environ_prefers_x_request_start_over_x_queue_start()
     assert request_start_from_environ(environ) == "1700000000000"
 
 
-def test_request_start_from_environ_falls_back_to_x_queue_start_when_request_start_is_blank():
+@pytest.mark.parametrize("blank", ["   ", "  \t  "])
+def test_request_start_from_environ_falls_back_to_x_queue_start_when_request_start_is_blank(
+    blank,
+):
     environ = {
-        "HTTP_X_REQUEST_START": "   ",
-        "HTTP_X_QUEUE_START": "1700000000000",
-    }
-    assert request_start_from_environ(environ) == "1700000000000"
-
-
-def test_request_start_from_environ_falls_back_to_x_queue_start_when_request_start_is_whitespace():
-    environ = {
-        "HTTP_X_REQUEST_START": "  \t  ",
+        "HTTP_X_REQUEST_START": blank,
         "HTTP_X_QUEUE_START": "1700000000000",
     }
     assert request_start_from_environ(environ) == "1700000000000"
 
 
 def test_normalizes_every_precision_variant_to_the_same_queue_time():
-    with patch("time.time", return_value=1_700_000_001):
+    with freeze_time(at(1_700_000_001)):
         assert calculate_request_queue_time("t=1700000000.250") == 750
         assert calculate_request_queue_time("t=1700000000250") == 750
         assert calculate_request_queue_time("1700000000250") == 750
@@ -219,34 +215,34 @@ def test_normalizes_every_precision_variant_to_the_same_queue_time():
 
 
 def test_clamps_a_future_request_start_to_zero():
-    with patch("time.time", return_value=1_700_000_001):
+    with freeze_time(at(1_700_000_001)):
         assert calculate_request_queue_time("1700000005000") == 0
 
 
 def test_clamps_a_future_microsecond_start_to_zero():
-    with patch("time.time", return_value=1_700_000_001):
+    with freeze_time(at(1_700_000_001)):
         assert calculate_request_queue_time("1700000005000000") == 0
 
 
 def test_counts_an_over_the_limit_nanosecond_start_as_the_limit():
-    with patch("time.time", return_value=1_700_000_000):
+    with freeze_time(at(1_700_000_000)):
         assert calculate_request_queue_time("1699999000000000000") == 60_000
 
 
 def test_lower_guard_boundary_accepts_1e9_and_rejects_below():
-    with patch("time.time", return_value=1_000_000_001):
+    with freeze_time(at(1_000_000_001)):
         assert calculate_request_queue_time("1000000000") == 1000
         assert calculate_request_queue_time("999999999") is None
 
 
 def test_cap_boundary_keeps_exactly_the_limit_and_counts_one_over_as_the_limit():
-    with patch("time.time", return_value=1_700_000_000):
+    with freeze_time(at(1_700_000_000)):
         assert calculate_request_queue_time("1699999940000") == 60_000
         assert calculate_request_queue_time("1699999939999") == 60_000
 
 
 def test_proxy_folded_request_start_uses_the_leading_timestamp():
-    with patch("time.time", return_value=1_700_000_001):
+    with freeze_time(at(1_700_000_001)):
         assert calculate_request_queue_time("1700000000000, 1700000000500") == 1000
         assert (
             calculate_request_queue_time("t=1700000000.000, t=1700000000.500") == 1000
@@ -366,17 +362,17 @@ def test_ignores_non_finite_request_start_headers():
 
 
 def test_rounds_a_fractional_millisecond_remainder():
-    with patch("time.time", return_value=1_700_000_001):
+    with freeze_time(at(1_700_000_001)):
         assert calculate_request_queue_time("t=1700000000.2506") == 749
 
 
 def test_rounds_exact_half_up():
-    with patch("time.time", return_value=1_700_000_001):
+    with freeze_time(at(1_700_000_001)):
         assert calculate_request_queue_time("1700000000000.5") == 999
 
 
 def test_rounds_a_fractional_nanosecond_remainder():
-    with patch("time.time", return_value=1_700_000_001):
+    with freeze_time(at(1_700_000_001)):
         assert calculate_request_queue_time("1700000000250600000") == 749
 
 
@@ -410,7 +406,7 @@ def test_a_request_start_with_spaces_around_it_is_read(set_HIREFIRE_TOKEN, monke
 
 
 def test_a_start_at_the_edge_of_a_unit_is_read_in_the_smaller_unit():
-    with patch("time.time", return_value=1_700_000_000):
+    with freeze_time(at(1_700_000_000)):
         assert calculate_request_queue_time("100000000000") == 60_000
         assert calculate_request_queue_time("100000000000000") == 60_000
         assert calculate_request_queue_time("100000000000000000") == 60_000
@@ -470,3 +466,46 @@ def test_process_request_queue_time_passes_source_to_extract(
 
     assert seen == [{}]
     assert "rqt" in HireFire.configuration.buffer.flush()["web"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope_type", ["websocket", "lifespan"])
+async def test_non_http_scopes_pass_through_without_sampling(scope_type):
+    calls = []
+
+    async def inner(scope, receive, send):
+        calls.append(scope["type"])
+
+    async def receive():
+        return {}
+
+    async def send(_message):
+        pass
+
+    middleware = HireFireMiddleware(inner)
+    with patch(
+        "hirefire_resource.middleware.asgi.process_request_queue_time"
+    ) as process:
+        await middleware({"type": scope_type, "headers": []}, receive, send)
+
+    assert calls == [scope_type]
+    process.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_scope_without_type_passes_through_without_error():
+    calls = []
+
+    async def inner(scope, receive, send):
+        calls.append(scope)
+
+    async def receive():
+        return {}
+
+    async def send(_message):
+        pass
+
+    middleware = HireFireMiddleware(inner)
+    await middleware({}, receive, send)
+
+    assert calls == [{}]

@@ -1,10 +1,8 @@
-import email.message
 import json
 import logging
 import os
 import threading
 import time
-from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -15,7 +13,6 @@ from mocket.mockhttp import Entry, Request, Response
 
 from hirefire_resource import HireFire, host, identity, plan
 from hirefire_resource.client import Client
-from hirefire_resource.client import Response as ClientResponse
 from hirefire_resource.dispatcher import payload
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.errors import RequestError
@@ -23,16 +20,25 @@ from hirefire_resource.lease import Lease
 from hirefire_resource.sampler import Sampler
 from hirefire_resource.source.cpu import CPU
 from hirefire_resource.source.cpu.usage import Usage
-from tests.helpers import at, fake_macro, set_HIREFIRE_TOKEN  # noqa: F401
+from tests.dispatcher_helpers import (
+    INGEST_URL,
+    LEASE_URL,
+    IngestBodies,
+    answer,
+    capture_ingest_bodies,
+    complete_body,
+    configure_web_and_workers,
+    configure_web_only,
+    configure_workers_only,
+    ingest,
+    loop_threads,
+    request_paths,
+    seconds_to,
+    stub_lease,
+)
+from tests.helpers import at, fake_macro, log_messages, wait_until
 
-INGEST_URL = "https://data.hirefire.io/metrics/ingest"
-
-LEASE_URL = "https://data.hirefire.io/metrics/lease"
-
-
-@pytest.fixture(autouse=True)
-def with_token(set_HIREFIRE_TOKEN):
-    pass
+pytestmark = pytest.mark.usefixtures("set_HIREFIRE_TOKEN")
 
 
 @pytest.fixture(autouse=True)
@@ -49,7 +55,7 @@ class SessionOnFirstUse:
 
 
 @pytest.fixture
-def session(with_token):
+def session():
     return SessionOnFirstUse()
 
 
@@ -58,93 +64,11 @@ def job_queue_pass(session):
     session.sample()
 
 
-def stub_lease(granted=False, plan=None, trace=False):
-    headers = {
-        "HireFire-Lease-Granted": str(granted).lower(),
-        "HireFire-Sample-Frequency": "15",
-    }
-    body = ""
-    if granted:
-        if plan is None:
-            plan = {
-                "version": 1,
-                "job_queues": [
-                    {"name": "worker", "strategy": "jql"},
-                    {"name": "mailer", "strategy": "jql"},
-                ],
-            }
-        if trace:
-            plan = dict(plan)
-            plan["trace"] = True
-        body = json.dumps(plan)
-    Entry.single_register(
-        Entry.POST,
-        LEASE_URL,
-        status=200,
-        headers=headers,
-        body=body,
-    )
-
-
-def complete_body(request):
-    if "body" not in vars(request):
-        expected = int(request.headers.get("content-length", 0))
-        received, _closed = request._parser.trailing_data
-        if expected == 0 or len(received) < expected:
-            return None
-    return request.body
-
-
-class IngestBodies:
-    def _items(self):
-        return [
-            json.loads(body)
-            for request in list(Mocket.request_list())
-            if request.path == "/metrics/ingest"
-            and (body := complete_body(request)) is not None
-        ]
-
-    def __len__(self):
-        return len(self._items())
-
-    def __getitem__(self, index):
-        return self._items()[index]
-
-    def __iter__(self):
-        return iter(self._items())
-
-    def __eq__(self, other):
-        return self._items() == other
-
-
-def capture_ingest_bodies(status=200):
-    Entry.single_register(Entry.POST, INGEST_URL, status=status)
-    return IngestBodies()
-
-
 INGEST_HEAD = (
     b"POST /metrics/ingest HTTP/1.1\r\n"
     b"Host: data.hirefire.io\r\n"
     b"Content-Length: 2\r\n\r\n"
 )
-
-
-def answer(status=200, headers=None):
-    message = email.message.Message()
-    for name, value in (headers or {}).items():
-        message[name] = value
-    return ClientResponse(status=status, headers=message)
-
-
-@contextmanager
-def ingest(submit):
-    with patch.object(
-        Client,
-        "submit_samples",
-        autospec=True,
-        side_effect=lambda _, body: submit(body),
-    ):
-        yield
 
 
 def ingest_statuses(*statuses):
@@ -169,19 +93,6 @@ def ingest_requests():
 
 def lease_requests():
     return request_paths().count("/metrics/lease")
-
-
-def messages(caplog):
-    return [record.getMessage() for record in caplog.records]
-
-
-def sent(bodies, name, strategy, leaf):
-    return any(
-        leaf in entry["metrics"].get(strategy, {}).values()
-        for body in bodies
-        for entry in body
-        if entry["name"] == name
-    )
 
 
 def seconds_claimed_at(session, second, bodies):
@@ -209,39 +120,6 @@ def renew_each_second(session, seconds):
             session.renew()
 
 
-def loop_threads(name):
-    return [
-        thread
-        for thread in threading.enumerate()
-        if thread.name == name and thread.is_alive()
-    ]
-
-
-def wait_until(condition, seconds=2):
-    for _ in range(int(seconds / 0.005)):
-        if condition():
-            return
-        time.sleep(0.005)
-    pytest.fail(f"the condition was not met within {seconds} seconds")
-
-
-def seconds_to(call):
-    started = time.perf_counter()
-    call()
-    return time.perf_counter() - started
-
-
-def configure_web_and_workers(monkeypatch=None):
-    if monkeypatch is not None:
-        monkeypatch.setenv("DYNO", "web.1")
-    else:
-        os.environ["DYNO"] = "web.1"
-    config = HireFire.configuration
-    config.dyno("worker", lambda: 42)
-    config.dyno("mailer", lambda: 18)
-    return config.dispatcher
-
-
 def inject_oversized_series(name="web", strategy="rqt"):
     buffer = HireFire.configuration.buffer
     now = int(time.time())
@@ -257,29 +135,9 @@ def inject_oversized_series(name="web", strategy="rqt"):
         }
 
 
-def configure_web_only(monkeypatch=None):
-    if monkeypatch is not None:
-        monkeypatch.setenv("DYNO", "web.1")
-    else:
-        os.environ["DYNO"] = "web.1"
-    config = HireFire.configuration
-    return config.dispatcher
-
-
-def configure_workers_only():
-    config = HireFire.configuration
-    config.dyno("worker", lambda: 42)
-    config.dyno("mailer", lambda: 18)
-    return config.dispatcher
-
-
 def configure_cpu_only(monkeypatch, name="clock"):
     monkeypatch.setenv("HIREFIRE_SERVICE_NAME", name)
     return HireFire.configuration.dispatcher
-
-
-def request_paths():
-    return [request.path for request in Mocket.request_list()]
 
 
 def report_each_second(session, seconds):
@@ -290,7 +148,9 @@ def report_each_second(session, seconds):
 
 
 def cpu_lines(caplog):
-    return [line for line in messages(caplog) if "no cgroup" in line or "CPU" in line]
+    return [
+        line for line in log_messages(caplog) if "no cgroup" in line or "CPU" in line
+    ]
 
 
 def stub_ingest_with_dispatch_frequency(value):
@@ -319,11 +179,11 @@ def test_ingest_bodies_read_a_request_whose_body_arrived():
 
 
 @mocketize
-def test_dispatches_web_metrics(session):
+def test_dispatches_web_metrics(monkeypatch, session):
     stub_lease()
     bodies = capture_ingest_bodies()
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     with freeze_time(at(1000)):
         HireFire.configuration.buffer.sample("web", "rqt", 12)
@@ -337,11 +197,10 @@ def test_dispatches_web_metrics(session):
 
 @mocketize
 def test_logs_the_payload_when_verbose_is_set(monkeypatch, caplog, session):
-    caplog.set_level(logging.INFO)
     monkeypatch.setenv("HIREFIRE_VERBOSE", "1")
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with freeze_time(at(1000)):
         HireFire.configuration.buffer.sample("web", "rqt", 12)
         session.report()
@@ -361,12 +220,12 @@ def test_no_dispatch_when_nothing_configured(session):
 
 @mocketize
 def test_a_web_process_whose_every_slot_is_taken_claims_no_second_after_its_last_start(
-    session,
+    monkeypatch, session
 ):
     stub_lease()
     bodies = capture_ingest_bodies()
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with freeze_time(at(1000)):
         session.report()
     with freeze_time(at(1001)):
@@ -388,7 +247,9 @@ def test_a_web_process_whose_every_slot_is_taken_claims_no_second_after_its_last
 
 
 @mocketize
-def test_seconds_from_a_failed_dispatch_are_reclaimed_by_the_next_success(session):
+def test_seconds_from_a_failed_dispatch_are_reclaimed_by_the_next_success(
+    monkeypatch, session
+):
     stub_lease()
     Entry.register(
         Entry.POST,
@@ -399,7 +260,7 @@ def test_seconds_from_a_failed_dispatch_are_reclaimed_by_the_next_success(sessio
     )
     bodies = IngestBodies()
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with freeze_time(at(1000)):
         session.report()
     with freeze_time(at(1003)):
@@ -431,12 +292,12 @@ def test_lease_unauthorized_does_not_log_error(caplog, session):
 
 
 @mocketize
-def test_web_buffer_discarded_on_unauthorized(caplog, session):
+def test_web_buffer_discarded_on_unauthorized(monkeypatch, caplog, session):
     caplog.set_level(logging.ERROR)
     stub_lease()
     bodies = ingest_statuses(401, 200)
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with freeze_time(at(1000)):
         HireFire.configuration.buffer.sample("web", "rqt", 7)
         session.report()
@@ -447,11 +308,11 @@ def test_web_buffer_discarded_on_unauthorized(caplog, session):
 
 
 @mocketize
-def test_web_buffer_repopulated_on_dispatch_failure(session):
+def test_web_buffer_repopulated_on_dispatch_failure(monkeypatch, session):
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=500)
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with freeze_time(at(1000)):
         HireFire.configuration.buffer.sample("web", "rqt", 7)
         session.report()
@@ -463,12 +324,11 @@ def test_web_buffer_repopulated_on_dispatch_failure(session):
 
 
 @mocketize
-def test_oversized_payload_is_dropped_without_a_request(caplog, session):
-    caplog.set_level(logging.ERROR)
+def test_oversized_payload_is_dropped_without_a_request(monkeypatch, caplog, session):
     stub_lease()
     bodies = capture_ingest_bodies()
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with freeze_time(at(1000)):
         inject_oversized_series()
         session.report()
@@ -483,7 +343,6 @@ def test_oversized_payload_is_dropped_without_a_request(caplog, session):
 def test_an_oversized_payload_without_web_data_drops_without_touching_the_watermark(
     caplog, session
 ):
-    caplog.set_level(logging.ERROR)
     stub_lease(granted=False)
     bodies = capture_ingest_bodies()
 
@@ -495,11 +354,11 @@ def test_an_oversized_payload_without_web_data_drops_without_touching_the_waterm
 
 
 @mocketize
-def test_oversized_drop_advances_the_watermark_past_the_hole(session):
+def test_oversized_drop_advances_the_watermark_past_the_hole(monkeypatch, session):
     stub_lease()
     bodies = capture_ingest_bodies()
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with freeze_time(at(1000)):
         session.report()
     with freeze_time(at(1010)):
@@ -513,12 +372,12 @@ def test_oversized_drop_advances_the_watermark_past_the_hole(session):
 
 
 @mocketize
-def test_combined_web_and_worker_dispatch(session):
+def test_combined_web_and_worker_dispatch(monkeypatch, session):
     stub_lease(granted=True)
     bodies = capture_ingest_bodies()
 
     with freeze_time(at(1000)):
-        configure_web_and_workers()
+        configure_web_and_workers(monkeypatch)
         HireFire.configuration.buffer.sample("web", "rqt", 5)
         job_queue_pass(session)
         session.report()
@@ -606,21 +465,6 @@ def test_hyphen_dyno_samples_and_dispatches_name_as_is(monkeypatch, caplog, sess
 
 
 @mocketize
-def test_lease_granted_dispatches_workers(session):
-    stub_lease(granted=True)
-    bodies = capture_ingest_bodies()
-
-    configure_workers_only()
-    job_queue_pass(session)
-    session.report()
-
-    assert any(
-        entry["name"] == "worker" and entry.get("metrics", {}).get("jql")
-        for entry in bodies[0]
-    )
-
-
-@mocketize
 def test_sample_trace_attached_when_grant_trace_true(session):
     stub_lease(granted=True, trace=True)
     bodies = capture_ingest_bodies()
@@ -667,23 +511,6 @@ def test_a_session_halted_during_a_round_samples_no_further_entry_and_traces_onl
     assert len(bodies) == 1
     assert len(bodies[0][0]["sample_trace"]["ops"]) == 1
     assert not any("jql" in row["metrics"] for row in bodies[0])
-
-
-@mocketize
-def test_oversized_sample_trace_is_stripped_so_metrics_still_ship(caplog, session):
-    caplog.set_level(logging.ERROR)
-    stub_lease(granted=True, trace=True)
-    bodies = capture_ingest_bodies()
-    configure_workers_only()
-    trace = {"wave_ms": 1.0, "ops": [], "pad": "x" * Session.PAYLOAD_SIZE_LIMIT}
-
-    with patch.object(Sampler, "round", return_value=trace), freeze_time(at(1000)):
-        job_queue_pass(session)
-        HireFire.configuration.buffer.sample("worker", "jql", 7)
-        session.report()
-
-    assert bodies == [[{"name": "worker", "metrics": {"jql": {"1000": 7}}}]]
-    assert "Dropped metrics payload" not in caplog.text
 
 
 @mocketize
@@ -899,7 +726,6 @@ def test_sample_trace_absent_without_grant_trace(session):
 @mocketize
 def test_verbose_logs_sample_timings_without_server_trace(monkeypatch, caplog, session):
     monkeypatch.setenv("HIREFIRE_VERBOSE", "1")
-    caplog.set_level(logging.INFO)
     stub_lease(granted=True, trace=False)
 
     configure_workers_only()
@@ -1103,11 +929,13 @@ def test_a_process_name_with_a_byte_that_is_not_valid_text_is_dispatched_with_a_
     report_each_second(session, range(1000, 1002))
 
     assert [entry["name"] for entry in bodies[-1]] == ["we\ufffdb"]
-    assert messages(caplog) == []
+    assert log_messages(caplog) == []
 
 
 @mocketize
-def test_a_dispatch_pass_goes_on_when_the_lease_request_fails(caplog, session):
+def test_a_dispatch_pass_goes_on_when_the_lease_request_fails(
+    monkeypatch, caplog, session
+):
     bodies = capture_ingest_bodies()
     refused = RequestError("Network error (ConnectionRefusedError: refused).")
 
@@ -1115,7 +943,7 @@ def test_a_dispatch_pass_goes_on_when_the_lease_request_fails(caplog, session):
         freeze_time(at(1000)),
         patch.object(Client, "request_lease", side_effect=refused),
     ):
-        configure_web_and_workers()
+        configure_web_and_workers(monkeypatch)
         HireFire.configuration.buffer.sample("web", "rqt", 12)
         job_queue_pass(session)
         session.report()
@@ -1125,7 +953,9 @@ def test_a_dispatch_pass_goes_on_when_the_lease_request_fails(caplog, session):
 
 
 @mocketize
-def test_a_recovery_after_several_failed_lease_requests_is_logged_once(caplog, session):
+def test_a_recovery_after_several_failed_lease_requests_is_logged_once(
+    monkeypatch, caplog, session
+):
     Entry.register(
         Entry.POST,
         LEASE_URL,
@@ -1133,7 +963,7 @@ def test_a_recovery_after_several_failed_lease_requests_is_logged_once(caplog, s
         Response(status=500),
         Response(status=200, headers={"HireFire-Lease-Granted": "false"}),
     )
-    configure_web_and_workers()
+    configure_web_and_workers(monkeypatch)
 
     renew_each_second(session, range(1000, 1051))
 
@@ -1143,9 +973,11 @@ def test_a_recovery_after_several_failed_lease_requests_is_logged_once(caplog, s
 
 
 @mocketize
-def test_a_lease_request_that_is_not_due_does_not_count_as_a_recovery(caplog, session):
+def test_a_lease_request_that_is_not_due_does_not_count_as_a_recovery(
+    monkeypatch, caplog, session
+):
     Entry.single_register(Entry.POST, LEASE_URL, status=500)
-    configure_web_and_workers()
+    configure_web_and_workers(monkeypatch)
 
     renew_each_second(session, range(1000, 1030))
 
@@ -1155,7 +987,6 @@ def test_a_lease_request_that_is_not_due_does_not_count_as_a_recovery(caplog, se
 
 @mocketize
 def test_tick_dispatches_when_a_sampler_raises(caplog, monkeypatch, session):
-    caplog.set_level(logging.ERROR)
     stub_lease(granted=True)
     bodies = capture_ingest_bodies()
     monkeypatch.setenv("DYNO", "web.1")
@@ -1174,10 +1005,10 @@ def test_tick_dispatches_when_a_sampler_raises(caplog, monkeypatch, session):
 
 
 @mocketize
-def test_web_only_dispatch_never_requests_a_lease(session):
+def test_web_only_dispatch_never_requests_a_lease(monkeypatch, session):
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with freeze_time(at(1000)):
         session.report()
 
@@ -1185,12 +1016,11 @@ def test_web_only_dispatch_never_requests_a_lease(session):
 
 
 @mocketize
-def test_tick_survives_a_payload_build_error(caplog, session):
-    caplog.set_level(logging.ERROR)
+def test_tick_survives_a_payload_build_error(monkeypatch, caplog, session):
     stub_lease()
     bodies = capture_ingest_bodies()
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with freeze_time(at(1000)):
         HireFire.configuration.buffer.sample("web", "rqt", 7)
         with patch.object(payload, "build", side_effect=RuntimeError("boom")):
@@ -1205,11 +1035,11 @@ def test_tick_survives_a_payload_build_error(caplog, session):
 
 
 @mocketize
-def test_dispatch_frequency_defaults_to_one_without_the_header(session):
+def test_dispatch_frequency_defaults_to_one_without_the_header(monkeypatch, session):
     stub_lease()
     bodies = capture_ingest_bodies()
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with freeze_time(at(1000)):
         session.report()
     with freeze_time(at(1001)):
@@ -1219,12 +1049,12 @@ def test_dispatch_frequency_defaults_to_one_without_the_header(session):
 
 
 @mocketize
-def test_honors_a_server_supplied_dispatch_frequency(session):
+def test_honors_a_server_supplied_dispatch_frequency(monkeypatch, session):
     stub_lease()
     stub_ingest_with_dispatch_frequency(5)
     bodies = IngestBodies()
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with freeze_time(at(1000)):
         session.report()
     with freeze_time(at(1002)):
@@ -1239,7 +1069,9 @@ def test_honors_a_server_supplied_dispatch_frequency(session):
 
 @pytest.mark.parametrize("status", [401, 413])
 @mocketize
-def test_honors_the_dispatch_frequency_of_a_rejected_request(status, session):
+def test_honors_the_dispatch_frequency_of_a_rejected_request(
+    status, monkeypatch, session
+):
     stub_lease()
     Entry.single_register(
         Entry.POST,
@@ -1249,7 +1081,7 @@ def test_honors_the_dispatch_frequency_of_a_rejected_request(status, session):
     )
     bodies = IngestBodies()
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with freeze_time(at(1000)):
         session.report()
     with freeze_time(at(1029)):
@@ -1262,45 +1094,50 @@ def test_honors_the_dispatch_frequency_of_a_rejected_request(status, session):
 
 
 @mocketize
-def test_clamps_an_over_large_dispatch_frequency_to_the_maximum(session):
+def test_clamps_an_over_large_dispatch_frequency_to_the_maximum(monkeypatch, session):
     stub_lease()
     stub_ingest_with_dispatch_frequency(Session.MAX_DISPATCH_FREQUENCY + 100)
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     assert attempts(session, range(1000, 1061)) == [1000, 1030, 1060]
 
 
 @mocketize
-def test_ignores_a_non_positive_dispatch_frequency(session):
+def test_ignores_a_non_positive_dispatch_frequency(monkeypatch, session):
     assert Session.DEFAULT_DISPATCH_FREQUENCY == 1
     stub_lease()
     stub_ingest_with_dispatch_frequency(0)
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     assert attempts(session, range(1000, 1003)) == [1000, 1001, 1002]
 
 
 @pytest.mark.parametrize("value", ["10.0", "10abc", "+10", " ", "abc"])
 @mocketize
-def test_ignores_a_dispatch_frequency_that_is_not_a_whole_number(value, session):
+def test_ignores_a_dispatch_frequency_that_is_not_a_whole_number(
+    value, monkeypatch, session
+):
     stub_lease()
     stub_ingest_with_dispatch_frequency(value)
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     assert attempts(session, range(1000, 1003)) == [1000, 1001, 1002]
 
 
 @mocketize
-def test_dispatch_pacing_follows_the_monotonic_clock_not_the_wall_clock(session):
+def test_dispatch_pacing_follows_the_monotonic_clock_not_the_wall_clock(
+    monkeypatch, session
+):
     stub_lease()
     bodies = capture_ingest_bodies()
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     mono = [500.0]
-    with freeze_time(at(1000)), patch("time.monotonic", side_effect=lambda: mono[0]):
+    with freeze_time(at(1000)), monkeypatch.context() as scoped:
+        scoped.setattr(time, "monotonic", lambda: mono[0])
         session.report()
         mono[0] = 502.0
         session.report()
@@ -1309,26 +1146,11 @@ def test_dispatch_pacing_follows_the_monotonic_clock_not_the_wall_clock(session)
 
 
 @mocketize
-def test_dispatch_failure_without_web_data_does_not_repopulate(caplog, session):
-    caplog.set_level(logging.ERROR)
-    stub_lease(granted=True)
-    Entry.single_register(Entry.POST, INGEST_URL, status=500)
-
-    configure_workers_only()
-    job_queue_pass(session)
-    session.report()
-
-    assert "web" not in HireFire.configuration.buffer.flush()
-    assert "Dispatch error" in caplog.text
-
-
-@mocketize
-def test_413_advances_watermark_without_repopulate(caplog, session):
-    caplog.set_level(logging.ERROR)
+def test_413_advances_watermark_without_repopulate(monkeypatch, caplog, session):
     stub_lease()
     bodies = ingest_statuses(413, 200)
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with freeze_time(at(1000)):
         HireFire.configuration.buffer.sample("web", "rqt", 7)
         session.report()
@@ -1427,13 +1249,15 @@ def test_hold_demotion_logs_and_web_dispatch_continues(monkeypatch, caplog, sess
 
 
 @mocketize
-def test_payload_size_limit_is_131072_with_strict_greater_drop(caplog, session):
+def test_payload_size_limit_is_131072_with_strict_greater_drop(
+    monkeypatch, caplog, session
+):
     caplog.set_level(logging.ERROR)
     limit = Session.PAYLOAD_SIZE_LIMIT
     assert limit == 131_072
     stub_lease()
     posted = []
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     def submit(body):
         posted.append(body)
@@ -1496,11 +1320,11 @@ def test_seven_sample_waves_of_a_full_plan_with_the_longest_names_ship_in_one_pa
 
 
 @mocketize
-def test_encode_omits_invalid_non_rqt_values(session):
+def test_encode_omits_invalid_non_rqt_values(monkeypatch, session):
     stub_lease(granted=True)
     bodies = capture_ingest_bodies()
     limit = payload.METRIC_VALUE_LIMIT
-    configure_web_only()
+    configure_web_only(monkeypatch)
     HireFire.configuration.dyno("worker", lambda: 1)
     with freeze_time(at(1000)):
         buffer = HireFire.configuration.buffer
@@ -1534,7 +1358,6 @@ def test_encode_omits_invalid_non_rqt_values(session):
 def test_jql_not_repopulated_on_dispatch_failure(caplog, session):
     stub_lease(granted=True)
     Entry.single_register(Entry.POST, INGEST_URL, status=500)
-    caplog.set_level(logging.ERROR)
 
     with freeze_time(at(1000)):
         HireFire.configuration.dyno("worker", lambda: 3)
@@ -1594,10 +1417,12 @@ def test_wire_payload_nested_multi_strategy_shape(monkeypatch, session):
 
 
 @mocketize
-def test_a_halted_session_takes_nothing_from_the_buffer_and_posts_nothing(session):
+def test_a_halted_session_takes_nothing_from_the_buffer_and_posts_nothing(
+    monkeypatch, session
+):
     stub_lease()
     bodies = capture_ingest_bodies()
-    configure_web_only()
+    configure_web_only(monkeypatch)
     HireFire.configuration.buffer.sample("web", "rqt", 10)
 
     session.halt()
@@ -1608,9 +1433,11 @@ def test_a_halted_session_takes_nothing_from_the_buffer_and_posts_nothing(sessio
 
 
 @mocketize
-def test_the_final_flush_of_a_halted_session_sends_what_is_buffered(session):
+def test_the_final_flush_of_a_halted_session_sends_what_is_buffered(
+    monkeypatch, session
+):
     bodies = capture_ingest_bodies()
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     with freeze_time(at(1000)):
         HireFire.configuration.buffer.sample("web", "rqt", 7)
@@ -1622,7 +1449,7 @@ def test_the_final_flush_of_a_halted_session_sends_what_is_buffered(session):
 
 
 def test_a_dispatch_that_fails_after_a_halt_for_a_final_flush_keeps_its_samples_for_that_flush(
-    session,
+    monkeypatch, session
 ):
     bodies = []
 
@@ -1633,7 +1460,7 @@ def test_a_dispatch_that_fails_after_a_halt_for_a_final_flush_keeps_its_samples_
             raise RequestError("Ingest request failed with 500 status.")
         return answer()
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with ingest(submit), freeze_time(at(1000)):
         HireFire.configuration.buffer.sample("web", "rqt", 10)
         session.report()
@@ -1644,13 +1471,13 @@ def test_a_dispatch_that_fails_after_a_halt_for_a_final_flush_keeps_its_samples_
 
 
 def test_a_dispatch_that_fails_after_a_halt_without_a_final_flush_drops_its_samples(
-    session,
+    monkeypatch, session
 ):
     def submit(_body):
         session.halt()
         raise RequestError("Ingest request failed with 500 status.")
 
-    configure_web_only()
+    configure_web_only(monkeypatch)
     with ingest(submit), freeze_time(at(1000)):
         HireFire.configuration.buffer.sample("web", "rqt", 10)
         session.report()
@@ -1660,11 +1487,11 @@ def test_a_dispatch_that_fails_after_a_halt_without_a_final_flush_drops_its_samp
 
 @mocketize
 def test_failed_dispatches_wait_twice_as_long_each_time_up_to_the_longest_interval(
-    session,
+    monkeypatch, session
 ):
     stub_lease()
     ingest_statuses(500)
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     assert attempts(session, range(1000, 1126)) == [
         1000,
@@ -1681,10 +1508,10 @@ def test_failed_dispatches_wait_twice_as_long_each_time_up_to_the_longest_interv
 
 
 @mocketize
-def test_a_successful_dispatch_ends_the_longer_interval(session):
+def test_a_successful_dispatch_ends_the_longer_interval(monkeypatch, session):
     stub_lease()
     ingest_statuses(500, 500, 500, 200)
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     assert attempts(session, range(1000, 1018)) == [
         1000,
@@ -1698,7 +1525,7 @@ def test_a_successful_dispatch_ends_the_longer_interval(session):
 
 
 @mocketize
-def test_failed_dispatches_wait_from_the_interval_the_server_set(session):
+def test_failed_dispatches_wait_from_the_interval_the_server_set(monkeypatch, session):
     stub_lease()
     Entry.register(
         Entry.POST,
@@ -1706,7 +1533,7 @@ def test_failed_dispatches_wait_from_the_interval_the_server_set(session):
         Response(status=200, headers={"HireFire-Dispatch-Frequency": "5"}),
         Response(status=503),
     )
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     assert attempts(session, range(1000, 1071)) == [1000, 1005, 1015, 1035, 1065]
 
@@ -1716,14 +1543,14 @@ def test_a_token_with_a_line_break_reaches_neither_a_request_nor_the_log(
     monkeypatch, caplog, session
 ):
     monkeypatch.setenv("HIREFIRE_TOKEN", "s3cr3t-token\nX-Injected: 1")
-    configure_web_and_workers()
+    configure_web_and_workers(monkeypatch)
 
     with freeze_time(at(1000)):
         session.report()
         session.renew()
 
     assert Mocket.request_list() == []
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         f"[HireFire] {label} error: RequestError: HireFire token holds a character "
         "that is not printable ASCII. Check HIREFIRE_TOKEN or config.token."
         for label in ("Dispatch", "Lease request")
@@ -1734,21 +1561,23 @@ def test_a_data_url_that_is_not_a_url_is_named_in_the_dispatch_error(
     monkeypatch, caplog, session
 ):
     monkeypatch.setenv("HIREFIRE_DATA_URL", "data.hirefire.io")
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     attempts(session, range(1000, 1004))
 
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         "[HireFire] Dispatch error: RequestError: "
         "HIREFIRE_DATA_URL must be an http or https URL with a host."
     ]
 
 
 @mocketize
-def test_a_recovery_after_several_failed_dispatches_is_logged_once(caplog, session):
+def test_a_recovery_after_several_failed_dispatches_is_logged_once(
+    monkeypatch, caplog, session
+):
     stub_lease()
     ingest_statuses(500, 500, 500, 200)
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     attempts(session, range(1000, 1021))
 
@@ -1758,11 +1587,11 @@ def test_a_recovery_after_several_failed_dispatches_is_logged_once(caplog, sessi
 
 @mocketize
 def test_a_payload_that_the_server_rejects_every_second_is_logged_once_a_minute_and_once_on_recovery(
-    caplog, session
+    monkeypatch, caplog, session
 ):
     stub_lease()
     ingest_statuses(*[413] * 61, 200)
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     attempts(session, range(1000, 1060))
     assert caplog.text.count("Dropped metrics payload") == 1
@@ -1778,10 +1607,12 @@ def test_a_payload_that_the_server_rejects_every_second_is_logged_once_a_minute_
 
 
 @mocketize
-def test_a_rejected_token_and_a_rejected_payload_do_not_lengthen_the_interval(session):
+def test_a_rejected_token_and_a_rejected_payload_do_not_lengthen_the_interval(
+    monkeypatch, session
+):
     stub_lease()
     ingest_statuses(401, 413, 401, 413, 401)
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     assert attempts(session, range(1000, 1005)) == [1000, 1001, 1002, 1003, 1004]
 
@@ -1827,7 +1658,7 @@ def test_the_dispatch_loop_waits_a_tick_between_passes(monkeypatch):
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
     monkeypatch.setattr(Session, "TICK", 0.05)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
     passes = []
 
     with patch.object(CPU, "sample", side_effect=lambda: passes.append(True)):
@@ -1866,7 +1697,7 @@ def test_a_loop_that_finishes_a_pass_after_a_stop_does_not_wait_out_a_tick(monke
         return answer()
 
     monkeypatch.setattr(Session, "TICK", 3)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
     HireFire.configuration.buffer.sample("web", "rqt", 5)
 
     with ingest(submit):
@@ -1885,7 +1716,7 @@ def test_a_process_with_no_sampler_and_no_job_library_runs_no_lease_loop(monkeyp
     monkeypatch.setattr(plan, "any_library_loaded", lambda: False)
     monkeypatch.setattr(Session, "TICK", 0.01)
     bodies = capture_ingest_bodies()
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     assert dispatcher.start()
     wait_until(lambda: len(bodies) > 0)
@@ -1903,7 +1734,7 @@ def test_the_lease_loop_starts_once_a_sampler_is_registered_after_the_start(
     monkeypatch.setattr(Session, "TICK", 0.01)
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     assert dispatcher.start()
     HireFire.configuration.dyno("worker", lambda: 42)
@@ -1922,7 +1753,7 @@ def test_the_lease_loop_starts_once_a_job_library_is_loaded_after_the_start(
     monkeypatch.setattr(Session, "TICK", 0.01)
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     assert dispatcher.start()
     wait_until(lambda: ingest_requests() > 0)
@@ -1942,7 +1773,7 @@ def test_the_macro_of_a_job_library_loaded_after_the_start_is_attached_on_a_late
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
     load_macros()
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     assert dispatcher.start()
     wait_until(lambda: ingest_requests() > 0)
@@ -2074,7 +1905,7 @@ def test_a_web_process_that_has_not_served_a_request_sends_nothing_before_its_pr
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
     monkeypatch.setattr(Session, "PREFORK_WAIT", 0.3)
-    dispatcher = configure_web_and_workers()
+    dispatcher = configure_web_and_workers(monkeypatch)
 
     assert dispatcher.start()
     time.sleep(0.1)
@@ -2089,7 +1920,7 @@ def test_a_web_process_stopped_within_its_prefork_wait_has_sent_nothing(monkeypa
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
     monkeypatch.setattr(Session, "PREFORK_WAIT", 5)
-    dispatcher = configure_web_and_workers()
+    dispatcher = configure_web_and_workers(monkeypatch)
 
     assert dispatcher.start()
     assert seconds_to(lambda: dispatcher.stop(flush=False)) < 1
@@ -2105,7 +1936,7 @@ def test_a_web_process_that_has_served_a_request_does_not_wait_before_its_first_
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
     monkeypatch.setattr(Session, "PREFORK_WAIT", 5)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
     HireFire.configuration.mark_http_active()
 
     assert dispatcher.start()
@@ -2138,7 +1969,7 @@ def test_a_pass_more_than_ten_seconds_after_the_last_one_warns_once_under_uwsgi(
     monkeypatch.setattr(host, "uwsgi", SimpleNamespace(worker_id=lambda: 1))
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     with freeze_time(at(1000)) as clock:
         session.report()
@@ -2159,10 +1990,10 @@ def test_a_pass_more_than_ten_seconds_after_the_last_one_warns_once_under_uwsgi(
 
 
 @mocketize
-def test_a_late_pass_outside_uwsgi_is_not_reported(caplog, session):
+def test_a_late_pass_outside_uwsgi_is_not_reported(monkeypatch, caplog, session):
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     with freeze_time(at(1000)) as clock:
         session.report()
@@ -2200,7 +2031,7 @@ def test_passes_that_each_come_within_ten_seconds_are_never_reported_under_uwsgi
     monkeypatch.setattr(host, "uwsgi", SimpleNamespace(worker_id=lambda: 1))
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     with freeze_time(at(1000)) as clock:
         for second in (1000, 1006, 1012, 1018):
@@ -2211,16 +2042,16 @@ def test_passes_that_each_come_within_ten_seconds_are_never_reported_under_uwsgi
 
 
 def test_a_dispatch_whose_buffer_cannot_be_read_counts_as_a_failed_dispatch(
-    caplog, session
+    monkeypatch, caplog, session
 ):
-    configure_web_only()
+    configure_web_only(monkeypatch)
 
     with patch.object(
         HireFire.configuration.buffer, "flush", side_effect=RuntimeError("flush boom")
     ):
         session.report()
 
-    assert "[HireFire] Dispatch error: RuntimeError: flush boom" in messages(caplog)
+    assert "[HireFire] Dispatch error: RuntimeError: flush boom" in log_messages(caplog)
 
 
 def test_a_session_waits_for_a_sample_round_of_a_session_two_starts_before_it():

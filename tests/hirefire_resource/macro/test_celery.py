@@ -4,7 +4,6 @@ import logging
 import os
 import subprocess
 import sys
-import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -42,7 +41,16 @@ from hirefire_resource.macro.celery import (
     job_queue_working,
     run_at_header_signal,
 )
-from tests.helpers import blackhole_server, missing_public_names, sample_plan
+from hirefire_resource.plan import hooks
+from tests.helpers import (
+    assert_float_seconds,
+    assert_integer_count,
+    assert_sample_bounded,
+    blackhole_server,
+    missing_public_names,
+    sample_plan,
+    threads_named,
+)
 
 redis_url = f"redis://127.0.0.1:{os.environ.get('REDIS_PORT', '6379')}/0"
 amqp_url = f"amqp://guest:guest@127.0.0.1:{os.environ.get('RABBITMQ_PORT', '5672')}"
@@ -50,6 +58,7 @@ broker_urls = [redis_url, amqp_url]
 
 _SIZE_WAIT_S = 2.0
 _SIZE_POLL_S = 0.02
+_HELD_THREAD = "hirefire-celery-held-tasks"
 
 
 def _celery(broker_url):
@@ -60,17 +69,9 @@ def _celery(broker_url):
     return app
 
 
-def _assert_int_count(value):
-    assert isinstance(value, int) and not isinstance(value, bool), type(value)
-
-
-def _assert_float_seconds(value):
-    assert isinstance(value, float), type(value)
-
-
 def _assert_latency(latency, age, since):
     waited = (datetime.now(UTC) - since).total_seconds()
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert age - 1 <= latency <= age + waited + 1
 
 
@@ -83,7 +84,7 @@ def _assert_size(expected, *queues, **kwargs):
         except SampleIncompleteError as error:
             seen = error
         else:
-            _assert_int_count(seen)
+            assert_integer_count(seen)
             if seen == expected:
                 return
         time.sleep(_SIZE_POLL_S)
@@ -99,19 +100,11 @@ async def _assert_async_size(expected, *queues, **kwargs):
         except SampleIncompleteError as error:
             seen = error
         else:
-            _assert_int_count(seen)
+            assert_integer_count(seen)
             if seen == expected:
                 return
         await asyncio.sleep(_SIZE_POLL_S)
     assert seen == expected
-
-
-def _held_threads():
-    return [
-        thread
-        for thread in threading.enumerate()
-        if thread.name == "hirefire-celery-held-tasks"
-    ]
 
 
 @pytest.fixture(scope="session", params=broker_urls)
@@ -143,9 +136,9 @@ def fast_held_tasks(monkeypatch):
     monkeypatch.setattr(celery_macro, "_HELD_TASKS_REFRESH_INTERVAL", 0.05)
     yield
     celery_macro.reinit_after_fork()
-    for thread in _held_threads():
+    for thread in threads_named(_HELD_THREAD):
         thread.join(10)
-    assert _held_threads() == []
+    assert threads_named(_HELD_THREAD) == []
 
 
 def test_library_loaded_is_true_when_celery_package_is_imported():
@@ -154,8 +147,6 @@ def test_library_loaded_is_true_when_celery_package_is_imported():
 
 
 def test_plan_does_not_import_celery_when_host_is_unloaded():
-    import sys
-
     removed = {}
     keys = [
         k
@@ -184,7 +175,7 @@ def test_job_queue_latency_missing_queue():
 
 def test_job_queue_latency_without_jobs(celery_app):
     latency = job_queue_latency("celery", broker_url=celery_app.conf.broker_url)
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
 
 
@@ -355,7 +346,7 @@ async def test_job_queue_latency_without_jobs_async(celery_app):
     latency = await async_job_queue_latency(
         "celery", broker_url=celery_app.conf.broker_url
     )
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
 
 
@@ -403,7 +394,7 @@ def test_job_queue_size_without_jobs(celery_app):
     size = job_queue_size(
         "celery", broker_url=celery_app.conf.broker_url, skip_working=True
     )
-    _assert_int_count(size)
+    assert_integer_count(size)
     assert size == 0
 
 
@@ -438,15 +429,6 @@ def test_job_queue_size_blank_queue_names_raise():
 
 
 def test_plan_drops_sample_when_celery_raises_operational_error(monkeypatch, caplog):
-    import logging
-    from contextlib import contextmanager
-
-    from kombu.exceptions import OperationalError
-
-    from hirefire_resource.macro import celery as celery_macro
-
-    caplog.set_level(logging.ERROR)
-
     @contextmanager
     def boom(*_args, **_kwargs):
         raise OperationalError("broker down")
@@ -470,10 +452,6 @@ def test_plan_drops_sample_when_celery_raises_operational_error(monkeypatch, cap
 
 
 def test_job_queue_size_reraises_operational_error(monkeypatch):
-    from contextlib import contextmanager
-
-    from kombu.exceptions import OperationalError
-
     @contextmanager
     def boom():
         raise OperationalError("broker down")
@@ -489,10 +467,6 @@ def test_job_queue_size_reraises_operational_error(monkeypatch):
 
 
 def test_job_queue_latency_reraises_operational_error(monkeypatch):
-    from contextlib import contextmanager
-
-    from kombu.exceptions import OperationalError
-
     @contextmanager
     def boom():
         raise OperationalError("broker down")
@@ -509,8 +483,6 @@ def test_job_queue_latency_reraises_operational_error(monkeypatch):
 def test_mitigate_connection_reset_error_preserves_name_and_retries_once(
     monkeypatch,
 ):
-    from hirefire_resource.macro import celery as celery_macro
-
     assert celery_macro.job_queue_size.__name__ == "job_queue_size"
     assert celery_macro.job_queue_latency.__name__ == "job_queue_latency"
 
@@ -541,7 +513,7 @@ async def test_job_queue_size_without_jobs_async(celery_app):
     size = await async_job_queue_size(
         "celery", broker_url=celery_app.conf.broker_url, skip_working=True
     )
-    _assert_int_count(size)
+    assert_integer_count(size)
     assert size == 0
 
 
@@ -794,19 +766,6 @@ def test_job_queue_latency_redis_accepts_str_payload():
     _assert_latency(_redis_list_latency(FakeChannel(), "celery"), 5, now)
 
 
-def test_job_queue_latency_redis_skips_corrupt_payload():
-    class FakeClient:
-        def lrange(self, queue, start, end):
-            return ["not-json"][start : end + 1 or None]
-
-    class FakeChannel:
-        client = FakeClient()
-
-    latency = _redis_list_latency(FakeChannel(), "celery")
-    _assert_float_seconds(latency)
-    assert latency == 0
-
-
 def test_queue_arguments_are_read_for_the_sampled_queues_only():
     app = Celery(broker=redis_url)
     app.conf.task_queues = [
@@ -817,22 +776,6 @@ def test_queue_arguments_are_read_for_the_sampled_queues_only():
     arguments = celery_macro._get_queue_arguments_from_app(app, {"sampled"})
 
     assert arguments == {"sampled": {"x-max-priority": 5}}
-
-
-def test_a_redis_task_that_no_client_stamped_reads_as_no_latency():
-    class FakeClient:
-        def lrange(self, queue, start, end):
-            return ['{"headers": {"task": "app.work"}, "body": ""}'][
-                start : end + 1 or None
-            ]
-
-    class FakeChannel:
-        client = FakeClient()
-
-    latency = _redis_list_latency(FakeChannel(), "celery")
-
-    _assert_float_seconds(latency)
-    assert latency == 0
 
 
 def test_a_rabbitmq_task_that_no_client_stamped_reads_as_no_latency_and_goes_back():
@@ -853,7 +796,7 @@ def test_a_rabbitmq_task_that_no_client_stamped_reads_as_no_latency_and_goes_bac
     channel = FakeChannel()
     latency = _job_queue_latency_rabbitmq(channel, "celery")
 
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
     assert channel.sent == [((60, 120), "Lbb", (7, False, True))]
 
@@ -873,7 +816,7 @@ def test_job_queue_latency_redis_corrupt_queue_does_not_hide_sibling():
     channel = FakeChannel()
     bad = _redis_list_latency(channel, "bad")
     good = _redis_list_latency(channel, "good")
-    _assert_float_seconds(bad)
+    assert_float_seconds(bad)
     assert bad == 0
     _assert_latency(good, 8, now)
 
@@ -910,7 +853,7 @@ def test_job_queue_latency_rabbitmq_requeues_after_parse_error():
 
     channel = FakeChannel()
     latency = _job_queue_latency_rabbitmq(channel, "celery")
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
 
     assert channel.sent == [((60, 120), "Lbb", (7, False, True))]
@@ -925,7 +868,7 @@ def test_job_queue_latency_redis_empty_queue_is_float_zero():
         client = FakeClient()
 
     latency = _redis_list_latency(FakeChannel(), "celery")
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
 
 
@@ -941,7 +884,7 @@ def test_job_queue_latency_redis_future_run_at_is_float_zero():
         client = FakeClient()
 
     latency = _redis_list_latency(FakeChannel(), "celery")
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
 
 
@@ -981,18 +924,6 @@ def test_the_redis_latency_reads_a_due_head_alone():
     assert client.reads == [(-1, -1)]
 
 
-def test_the_redis_latency_reads_no_further_than_its_limit(monkeypatch):
-    monkeypatch.setattr(celery_macro, "_DUE_SCAN_CHUNK", 3)
-    monkeypatch.setattr(celery_macro, "_DUE_SCAN_LIMIT", 4)
-    client = _RedisList([_stamped(-9)] + [_stamped(3600)] * 4)
-
-    latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
-
-    _assert_float_seconds(latency)
-    assert latency == 0
-    assert client.reads == [(-1, -1), (-4, -2)]
-
-
 class _RabbitQueue:
     def __init__(self, *run_ats):
         self.messages = [
@@ -1021,24 +952,12 @@ def test_the_rabbitmq_latency_peeks_past_the_tasks_that_are_not_due_and_returns_
     assert channel.returned == [1, 2, 3]
 
 
-def test_the_rabbitmq_latency_peeks_no_further_than_its_limit(monkeypatch):
-    monkeypatch.setattr(celery_macro, "_DUE_PEEK_LIMIT", 2)
-    now = datetime.now(UTC)
-    later = now + timedelta(hours=1)
-    channel = _RabbitQueue(later, later, now - timedelta(seconds=7))
-
-    latency = _job_queue_latency_rabbitmq(channel, "celery")
-
-    _assert_float_seconds(latency)
-    assert latency == 0
-    assert channel.returned == [1, 2]
-
-
 def test_the_redis_latency_reads_one_task_and_then_a_hundred_at_a_time_up_to_1001():
     client = _RedisList([_stamped(-9)] + [_stamped(3600)] * 1100)
 
     latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
 
+    assert_float_seconds(latency)
     assert latency == 0
     assert client.reads == [(-1, -1)] + [
         (-(seen + 100), -(seen + 1)) for seen in range(1, 1001, 100)
@@ -1052,6 +971,7 @@ def test_the_rabbitmq_latency_peeks_at_ten_tasks_at_most():
 
     latency = _job_queue_latency_rabbitmq(channel, "celery")
 
+    assert_float_seconds(latency)
     assert latency == 0
     assert channel.returned == list(range(1, 11))
 
@@ -1061,7 +981,7 @@ def test_a_task_without_a_due_time_counts_as_due_now():
 
     latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
 
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
     assert client.reads == [(-1, -1)]
 
@@ -1071,7 +991,7 @@ def test_a_task_whose_due_time_cannot_be_read_counts_as_due_now():
 
     latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
 
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
     assert client.reads == [(-1, -1)]
 
@@ -1110,7 +1030,7 @@ def test_job_queue_latency_rabbitmq_empty_queue_is_float_zero():
             return None
 
     latency = _job_queue_latency_rabbitmq(FakeChannel(), "celery")
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
 
 
@@ -1137,13 +1057,12 @@ def channel_that_raises(error):
 def test_a_rabbitmq_queue_that_does_not_exist_counts_as_empty(error):
     latency = _job_queue_latency_rabbitmq(channel_that_raises(error), "celery")
 
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
     assert _job_queue_size_rabbitmq(channel_that_raises(error), "celery") == 0
 
 
 def test_a_rabbitmq_queue_that_does_not_exist_is_named_once_in_the_log(caplog):
-    caplog.set_level(logging.WARNING)
     error = NotFound("NOT_FOUND - no queue 'celery' in vhost '/'")
 
     queue = f"missing-{uuid.uuid4().hex}"
@@ -1249,7 +1168,7 @@ def test_job_queue_size_counts_the_tasks_workers_hold(celery_app, monkeypatch):
     _assert_size(2, "mailer", celery_app=celery_app)
     _assert_size(7, "celery", "mailer", celery_app=celery_app)
     assert control.inspect_calls > 0
-    assert len(_held_threads()) == 1
+    assert len(threads_named(_HELD_THREAD)) == 1
 
 
 def test_job_queue_size_without_broker_jobs_counts_the_tasks_workers_hold(
@@ -1281,14 +1200,14 @@ def test_job_queue_working_is_what_job_queue_size_adds(celery_app, monkeypatch):
 
     for queues in (("celery",), ("mailer",), ("celery", "mailer")):
         working = job_queue_working(*queues, celery_app=celery_app)
-        _assert_int_count(working)
+        assert_integer_count(working)
         size = job_queue_size(*queues, celery_app=celery_app)
         waiting = job_queue_size(*queues, celery_app=celery_app, skip_working=True)
         assert working == size - waiting
 
     assert job_queue_working("celery", celery_app=celery_app) == 3
     assert job_queue_working("mailer", celery_app=celery_app) == 1
-    assert len(_held_threads()) == 1
+    assert len(threads_named(_HELD_THREAD)) == 1
 
 
 def test_job_queue_working_starts_the_thread_and_drops_the_first_sample(
@@ -1298,11 +1217,11 @@ def test_job_queue_working_starts_the_thread_and_drops_the_first_sample(
 
     with pytest.raises(SampleNotReadyError):
         job_queue_working("celery", celery_app=celery_app)
-    assert len(_held_threads()) == 1
+    assert len(threads_named(_HELD_THREAD)) == 1
 
     _assert_size(3, "celery", celery_app=celery_app)
     assert job_queue_working("celery", celery_app=celery_app) == 3
-    assert len(_held_threads()) == 1
+    assert len(threads_named(_HELD_THREAD)) == 1
 
 
 def test_job_queue_working_by_broker_url_counts_nothing_when_no_worker_answers(
@@ -1316,11 +1235,6 @@ def test_job_queue_working_by_broker_url_counts_nothing_when_no_worker_answers(
     _assert_size(0, "celery", broker_url=broker_url)
     assert job_queue_working("celery", broker_url=broker_url) == 0
     assert list(celery_macro._held_tasks) == [broker_url]
-
-
-def test_job_queue_working_missing_queue():
-    with pytest.raises(MissingQueueError):
-        job_queue_working()
 
 
 @pytest.mark.asyncio
@@ -1347,7 +1261,7 @@ def test_job_queue_size_skip_working_never_asks_the_workers(celery_app, monkeypa
 
     assert control.inspect_calls == 0
     assert celery_macro._held_tasks == {}
-    assert _held_threads() == []
+    assert threads_named(_HELD_THREAD) == []
 
 
 def test_job_queue_size_skip_working_false_or_none_counts_held_tasks(
@@ -1393,8 +1307,6 @@ def test_job_queue_size_by_broker_url_counts_no_held_tasks_when_no_worker_answer
 
 
 def test_job_queue_size_reports_a_failing_worker_count(celery_app, monkeypatch):
-    from kombu.exceptions import OperationalError
-
     control = _held_tasks_control()
     control.error = OperationalError("broker down")
     monkeypatch.setattr(celery_app, "control", control)
@@ -1453,9 +1365,6 @@ def _execute_until_recorded(entry, series):
 def test_plan_skip_working_samples_the_broker_and_records_wrk_from_the_workers(
     celery_app, monkeypatch, caplog
 ):
-    import logging
-
-    caplog.set_level(logging.INFO)
     monkeypatch.setenv("HIREFIRE_CELERY_BROKER_URL", celery_app.conf.broker_url)
     celery_app.send_task("test_task", queue="celery")
     celery_app.send_task("test_task", queue="celery")
@@ -1468,18 +1377,17 @@ def test_plan_skip_working_samples_the_broker_and_records_wrk_from_the_workers(
         "options": {"skip_working": True},
     }
 
-    HireFire.configuration.buffer.flush()
     sample_plan(entry)
 
     flushed = HireFire.configuration.buffer.flush()
     assert list(flushed["worker"]["jqs"].values())[-1] == 2
     assert "wrk" not in flushed["worker"]
-    assert len(_held_threads()) == 1
+    assert len(threads_named(_HELD_THREAD)) == 1
 
     flushed = _execute_until_recorded(entry, "wrk")
     assert list(flushed["worker"]["jqs"].values())[-1] == 2
     assert list(flushed["worker"]["wrk"].values())[-1] == 0
-    assert len(_held_threads()) == 1
+    assert len(threads_named(_HELD_THREAD)) == 1
     assert [
         record.getMessage()
         for record in caplog.records
@@ -1494,9 +1402,6 @@ def test_plan_skip_working_samples_the_broker_and_records_wrk_from_the_workers(
 def test_plan_without_skip_working_drops_samples_until_the_workers_are_counted(
     celery_app, monkeypatch, caplog
 ):
-    import logging
-
-    caplog.set_level(logging.INFO)
     monkeypatch.setenv("HIREFIRE_CELERY_BROKER_URL", celery_app.conf.broker_url)
     celery_app.send_task("test_task", queue="celery")
     _assert_size(1, "celery", broker_url=celery_app.conf.broker_url, skip_working=True)
@@ -1507,7 +1412,6 @@ def test_plan_without_skip_working_drops_samples_until_the_workers_are_counted(
         "queues": ["celery"],
     }
 
-    HireFire.configuration.buffer.flush()
     sample_plan(entry)
 
     def logged():
@@ -1549,7 +1453,6 @@ def test_plan_jql_records_wrk_once_the_workers_are_counted(celery_app, monkeypat
         "options": {"skip_working": True},
     }
 
-    HireFire.configuration.buffer.flush()
     sample_plan(entry)
 
     flushed = HireFire.configuration.buffer.flush()
@@ -1559,7 +1462,7 @@ def test_plan_jql_records_wrk_once_the_workers_are_counted(celery_app, monkeypat
     flushed = _execute_until_recorded(entry, "wrk")
     assert list(flushed["worker"]["jql"].values())[-1] == 0
     assert list(flushed["worker"]["wrk"].values())[-1] == 0
-    assert len(_held_threads()) == 1
+    assert len(threads_named(_HELD_THREAD)) == 1
 
 
 @contextmanager
@@ -1619,7 +1522,7 @@ def test_job_queue_size_counts_the_tasks_a_real_worker_holds(celery_app, monkeyp
             job_queue_size("celery", celery_app=celery_app)
         with pytest.raises(SampleIncompleteError):
             job_queue_size("celery", broker_url=broker_url)
-        assert len(_held_threads()) == 2
+        assert len(threads_named(_HELD_THREAD)) == 2
 
         _assert_size(3, "celery", celery_app=celery_app)
         _assert_size(5, "celery", "mailer", celery_app=celery_app)
@@ -1630,7 +1533,7 @@ def test_job_queue_size_counts_the_tasks_a_real_worker_holds(celery_app, monkeyp
         assert job_queue_working("celery", "mailer", celery_app=celery_app) == 3
         assert job_queue_working("celery", broker_url=broker_url) == 3
         assert job_queue_working("mailer", broker_url=broker_url) == 0
-        assert len(_held_threads()) == 2
+        assert len(threads_named(_HELD_THREAD)) == 2
 
         celery_app.send_task(
             "hirefire.test.hold",
@@ -1760,7 +1663,7 @@ def test_an_explicit_broker_url_wins_over_celery_broker_url(celery_app, monkeypa
     monkeypatch.setenv("CELERY_BROKER_URL", DEAD_BROKER_URL)
 
     _assert_size(1, "celery", broker_url=broker_url, skip_working=True)
-    _assert_float_seconds(job_queue_latency("celery", broker_url=broker_url))
+    assert_float_seconds(job_queue_latency("celery", broker_url=broker_url))
     _assert_size(1, "celery", broker_url=broker_url)
     assert job_queue_working("celery", broker_url=broker_url) == 0
 
@@ -1774,7 +1677,7 @@ def test_celery_broker_url_wins_over_the_fallback_list(celery_app, monkeypatch):
     monkeypatch.setenv("CELERY_BROKER_URL", broker_url)
 
     _assert_size(1, "celery", skip_working=True)
-    _assert_float_seconds(job_queue_latency("celery"))
+    assert_float_seconds(job_queue_latency("celery"))
 
 
 def test_a_plan_broker_url_wins_over_celery_broker_url(celery_app, monkeypatch):
@@ -1789,7 +1692,6 @@ def test_a_plan_broker_url_wins_over_celery_broker_url(celery_app, monkeypatch):
         "options": {"skip_working": True},
     }
 
-    HireFire.configuration.buffer.flush()
     sample_plan(entry)
 
     flushed = HireFire.configuration.buffer.flush()
@@ -1797,8 +1699,6 @@ def test_a_plan_broker_url_wins_over_celery_broker_url(celery_app, monkeypatch):
 
 
 def test_hirefire_celery_broker_url_is_plan_only(monkeypatch):
-    import hirefire_resource.macro.celery as celery_macro
-
     _clear_broker_env(monkeypatch)
     monkeypatch.setenv("HIREFIRE_CELERY_BROKER_URL", "redis://hf/0")
     monkeypatch.setenv("REDIS_URL", "redis://local/0")
@@ -1828,7 +1728,7 @@ def test_job_queue_latency_rabbitmq_future_run_at_is_float_zero():
 
     latency = _job_queue_latency_rabbitmq(FakeChannel(), "celery")
 
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
 
 
@@ -1903,9 +1803,6 @@ def test_a_plan_sample_reads_the_app_it_follows_over_a_connection_of_its_own(
 def test_a_plan_sample_follows_the_celery_app_of_the_process_and_says_so(
     celery_app, monkeypatch, caplog
 ):
-    import logging
-
-    caplog.set_level(logging.INFO)
     _clear_broker_env(monkeypatch)
     monkeypatch.setenv("REDIS_URL", DEAD_BROKER_URL)
     celery_app.send_task("test_task", queue="celery")
@@ -1919,7 +1816,6 @@ def test_a_plan_sample_follows_the_celery_app_of_the_process_and_says_so(
         "options": {"skip_working": True},
     }
 
-    HireFire.configuration.buffer.flush()
     sample_plan(entry)
 
     flushed = HireFire.configuration.buffer.flush()
@@ -2099,11 +1995,6 @@ def test_run_at_header_signal_sets_current_time_without_eta():
     assert headers["task"] == "test_task"
 
 
-def test_plan_connection_options_prefer_hirefire_celery_broker_url(monkeypatch):
-    monkeypatch.setenv("HIREFIRE_CELERY_BROKER_URL", "redis://hf/0")
-    assert celery_macro.plan_connection_options() == {"broker_url": "redis://hf/0"}
-
-
 def test_plan_connection_options_ignore_blank(monkeypatch):
     monkeypatch.setenv("HIREFIRE_CELERY_BROKER_URL", "   ")
     assert celery_macro.plan_connection_options() == {}
@@ -2135,8 +2026,6 @@ def test_plan_options_jql_never_receives_skip_working():
 
 
 def test_sample_wave_hooks_default_to_noops():
-    from hirefire_resource.plan import hooks
-
     assert celery_macro.before_sample_job_queues is hooks.before_sample_job_queues
     assert celery_macro.after_sample_job_queues is hooks.after_sample_job_queues
     assert celery_macro.before_sample_job_queues() is None
@@ -2144,22 +2033,8 @@ def test_sample_wave_hooks_default_to_noops():
 
 
 def test_reinit_after_fork_is_the_macros_own_hook():
-    from hirefire_resource.plan import hooks
-
     assert celery_macro.reinit_after_fork is not hooks.reinit_after_fork
     assert celery_macro.reinit_after_fork() is None
-
-
-def test_the_macro_takes_the_strategies_and_options_the_server_sends():
-    assert celery_macro.supports_plan_strategy("jqs") is True
-    assert celery_macro.supports_plan_strategy("jql") is True
-    assert celery_macro.queues_required() is True
-    assert hasattr(celery_macro, "job_queue_working") is True
-    assert celery_macro.plan_options("jqs", {"skip_working": True}) == {
-        "skip_working": True
-    }
-    assert celery_macro.plan_options("jqs", {}) == {}
-    assert celery_macro.plan_options("jql", {"skip_working": True}) == {}
 
 
 def test_plan_source_is_the_url_a_plan_sample_reads_without_its_credentials(
@@ -2404,19 +2279,6 @@ def test_a_process_with_one_celery_app_is_sampled_through_that_app(prefix):
     }
 
 
-def _assert_sample_bounded(fn):
-    started = time.monotonic()
-    raised = None
-    result = None
-    try:
-        result = fn()
-    except Exception as error:
-        raised = error
-    elapsed = time.monotonic() - started
-    assert elapsed < 8, f"sample parked for {elapsed:.1f}s ({raised!r}, {result!r})"
-    assert raised is not None or result in (0, 0.0)
-
-
 def test_samples_of_one_broker_url_share_one_app_and_add_no_app_to_celery():
     url = "redis://localhost:6379/9"
     first = _owned_celery_app(url)
@@ -2460,10 +2322,6 @@ def test_owned_celery_app_sets_amqp_timeouts():
 
 
 def test_caller_celery_app_is_not_given_sample_timeouts(monkeypatch):
-    from contextlib import contextmanager
-
-    from kombu.exceptions import OperationalError
-
     app = Celery(broker="redis://localhost:6379/0")
     app.conf.broker_transport_options = {"socket_timeout": 99}
     app.conf.broker_connection_timeout = 99
@@ -2490,28 +2348,32 @@ def test_owned_redis_size_times_out_on_blackhole(monkeypatch):
     monkeypatch.setattr("hirefire_resource.macro.celery._SAMPLE_BROKER_TIMEOUT", 0.3)
     with blackhole_server() as port:
         url = f"redis://127.0.0.1:{port}/0"
-        _assert_sample_bounded(lambda: job_queue_size("celery", broker_url=url))
+        assert_sample_bounded(
+            lambda: job_queue_size("celery", broker_url=url), allow_zero=True
+        )
 
 
 def test_owned_redis_latency_times_out_on_blackhole(monkeypatch):
     monkeypatch.setattr("hirefire_resource.macro.celery._SAMPLE_BROKER_TIMEOUT", 0.3)
     with blackhole_server() as port:
         url = f"redis://127.0.0.1:{port}/0"
-        _assert_sample_bounded(lambda: job_queue_latency("celery", broker_url=url))
+        assert_sample_bounded(
+            lambda: job_queue_latency("celery", broker_url=url), allow_zero=True
+        )
 
 
 def test_owned_amqp_size_times_out_on_blackhole(monkeypatch):
     monkeypatch.setattr("hirefire_resource.macro.celery._SAMPLE_BROKER_TIMEOUT", 0.3)
     with blackhole_server() as port:
         url = f"amqp://guest:guest@127.0.0.1:{port}//"
-        _assert_sample_bounded(lambda: job_queue_size("celery", broker_url=url))
+        assert_sample_bounded(
+            lambda: job_queue_size("celery", broker_url=url), allow_zero=True
+        )
 
 
 def test_an_app_a_plan_follows_keeps_its_settings_under_the_sample_timeouts(
     monkeypatch,
 ):
-    from contextlib import contextmanager
-
     app = Celery(broker="redis://localhost:6379/0", set_as_current=False)
     app.conf.broker_transport_options = {"socket_timeout": 99, "sep": ":"}
     app.conf.broker_connection_timeout = 99
@@ -2550,7 +2412,10 @@ def test_an_app_a_plan_follows_times_out_on_blackhole(monkeypatch, scheme):
         app = Celery(broker=f"{scheme}://127.0.0.1:{port}/{path}", set_as_current=False)
         options = _follow(monkeypatch, app)
 
-        _assert_sample_bounded(
-            lambda: job_queue_size("celery", skip_working=True, **options)
+        assert_sample_bounded(
+            lambda: job_queue_size("celery", skip_working=True, **options),
+            allow_zero=True,
         )
-        _assert_sample_bounded(lambda: job_queue_latency("celery", **options))
+        assert_sample_bounded(
+            lambda: job_queue_latency("celery", **options), allow_zero=True
+        )

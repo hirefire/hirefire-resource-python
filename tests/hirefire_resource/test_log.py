@@ -307,9 +307,7 @@ def test_the_verbose_lines_follow_the_value_of_the_variable_without_the_space_ar
     assert verbose() is expected
 
 
-def test_the_verbose_lines_are_off_without_the_variable(monkeypatch):
-    monkeypatch.delenv("HIREFIRE_VERBOSE", raising=False)
-
+def test_the_verbose_lines_are_off_without_the_variable():
     assert verbose() is False
 
 

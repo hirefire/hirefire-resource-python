@@ -10,7 +10,6 @@ class FakeChannelError(Exception):
 
 
 def test_a_404_no_queue_error_is_recognized_and_warns_once_per_queue(caplog):
-    caplog.set_level(logging.WARNING)
     error = FakeChannelError(404, "NOT_FOUND - no queue 'missing' in vhost '/'")
 
     assert rabbitmq_queue_missing(error, "missing") is True

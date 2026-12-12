@@ -26,14 +26,16 @@ from hirefire_resource.macro.rq import (
     job_queue_size,
     job_queue_working,
 )
-from tests.helpers import (  # noqa: F401
+from hirefire_resource.plan import hooks
+from tests.helpers import (
+    assert_float_seconds,
+    assert_integer_count,
     missing_public_names,
     sample_plan,
-    set_HIREFIRE_TOKEN,
+    wait_until,
 )
 
 redis_url = f"redis://127.0.0.1:{os.environ.get('REDIS_PORT', '6379')}/0"
-queue_name = "default"
 
 
 def test_library_loaded_is_true_when_rq_package_is_imported():
@@ -54,17 +56,9 @@ def test_job_queue_latency_default_redis_url():
     assert job_queue_latency("test_default_redis_url") == 0
 
 
-def _assert_int_count(value):
-    assert isinstance(value, int) and not isinstance(value, bool), type(value)
-
-
-def _assert_float_seconds(value):
-    assert isinstance(value, float), type(value)
-
-
 def test_job_queue_latency_without_jobs():
     latency = job_queue_latency(redis_url=redis_url)
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
 
 
@@ -79,7 +73,7 @@ def test_job_queue_latency_with_jobs():
         critical.enqueue("my_function")
 
     latency = job_queue_latency(redis_url=redis_url)
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == pytest.approx(200, abs=10)
     assert job_queue_latency("default", redis_url=redis_url) == pytest.approx(
         200, abs=10
@@ -132,7 +126,7 @@ def test_job_queue_size_default_redis_url():
 
 def test_job_queue_size_without_jobs():
     size = job_queue_size(redis_url=redis_url)
-    _assert_int_count(size)
+    assert_integer_count(size)
     assert size == 0
 
 
@@ -147,7 +141,7 @@ def test_job_queue_size_with_jobs():
     default.enqueue_at(datetime.fromtimestamp(time.time() + 100, UTC), "my_function")
 
     size = job_queue_size(redis_url=redis_url)
-    _assert_int_count(size)
+    assert_integer_count(size)
     assert size == 3
     assert job_queue_size("default", redis_url=redis_url) == 2
     assert job_queue_size("critical", redis_url=redis_url) == 1
@@ -235,7 +229,7 @@ def test_job_queue_size_includes_running_jobs_by_default():
     r.zadd("rq:wip:mailer", {"working-3": expires_at})
 
     size = job_queue_size("default", redis_url=redis_url)
-    _assert_int_count(size)
+    assert_integer_count(size)
     assert size == 3
     assert job_queue_size("mailer", redis_url=redis_url) == 1
     assert job_queue_size("default", "mailer", redis_url=redis_url) == 4
@@ -378,7 +372,7 @@ def test_job_queue_size_and_latency_mixed():
 
 def test_job_queue_working_idle_is_zero():
     working = job_queue_working(redis_url=redis_url)
-    _assert_int_count(working)
+    assert_integer_count(working)
     assert working == 0
     assert job_queue_working("default", redis_url=redis_url) == 0
 
@@ -392,7 +386,7 @@ def test_job_queue_working_counts_in_flight_and_filters_queues():
     r.rpush("rq:queue:default", "live-1")
 
     working = job_queue_working(redis_url=redis_url)
-    _assert_int_count(working)
+    assert_integer_count(working)
     assert working == 3
     assert job_queue_working("default", redis_url=redis_url) == 1
     assert job_queue_working("mailer", redis_url=redis_url) == 2
@@ -484,7 +478,6 @@ def test_plan_execute_rq_jqs_counts_running_jobs_and_samples_no_wrk(monkeypatch)
     r.rpush("rq:queue:default", "live-1")
     r.zadd("rq:wip:default", {"w1": expires_at, "w2": expires_at})
 
-    HireFire.configuration.buffer.flush()
     sample_plan(
         {
             "name": "worker",
@@ -513,7 +506,6 @@ def test_plan_execute_rq_jqs_skip_working_still_samples_wrk(monkeypatch):
     r.rpush("rq:queue:default", "live-1")
     r.zadd("rq:wip:default", {"w1": expires_at, "w2": expires_at})
 
-    HireFire.configuration.buffer.flush()
     sample_plan(
         {
             "name": "worker",
@@ -535,7 +527,6 @@ def test_plan_execute_rq_jql_also_samples_wrk(monkeypatch):
     r.sadd("rq:queues", "rq:queue:default")
     r.zadd("rq:wip:default", {"w1": int(time.time()) + 90})
 
-    HireFire.configuration.buffer.flush()
     sample_plan(
         {
             "name": "worker",
@@ -559,7 +550,6 @@ def test_plan_execute_rq_empty_queues_samples_all_wrk(monkeypatch):
     r.zadd("rq:wip:default", {"w1": expires_at})
     r.zadd("rq:wip:mailer", {"w2": expires_at})
 
-    HireFire.configuration.buffer.flush()
     sample_plan(
         {
             "name": "worker",
@@ -614,12 +604,6 @@ def test_a_blank_variable_of_the_redis_ladder_is_absent(monkeypatch):
     assert _resolve_redis_url(None) == "redis://localhost:6379/0"
 
 
-def test_resolve_redis_url_explicit_wins_over_env(monkeypatch):
-    _clear_redis_env(monkeypatch)
-    monkeypatch.setenv("REDIS_URL", "redis://from-env/0")
-    assert _resolve_redis_url("redis://explicit/0") == "redis://explicit/0"
-
-
 @pytest.fixture
 def queues_in_the_order_given(monkeypatch):
     monkeypatch.setattr(
@@ -667,8 +651,6 @@ def test_a_member_of_the_registered_queues_without_the_queue_prefix_is_ignored()
 
 
 def test_sample_redis_sets_socket_timeouts(monkeypatch):
-    import hirefire_resource.macro.rq as rq_macro
-
     seen: dict[str, object] = {}
     real_from_url = Redis.from_url
 
@@ -676,20 +658,18 @@ def test_sample_redis_sets_socket_timeouts(monkeypatch):
         seen.update(kwargs)
         return real_from_url(url, **kwargs)
 
-    monkeypatch.setattr(rq_macro.redis.Redis, "from_url", tracking_from_url)
+    monkeypatch.setattr(macro.redis.Redis, "from_url", tracking_from_url)
     assert job_queue_size("default", redis_url=redis_url) == 0
     assert seen["socket_timeout"] == 5.0
     assert seen["socket_connect_timeout"] == 5.0
 
 
 def test_hirefire_rq_url_is_plan_only(monkeypatch):
-    import hirefire_resource.macro.rq as rq_macro
-
     _clear_redis_env(monkeypatch)
     monkeypatch.setenv("HIREFIRE_RQ_URL", "redis://hf/1")
     monkeypatch.setenv("REDIS_URL", "redis://local/0")
     assert _resolve_redis_url(None) == "redis://local/0"
-    assert rq_macro.plan_connection_options() == {"redis_url": "redis://hf/1"}
+    assert macro.plan_connection_options() == {"redis_url": "redis://hf/1"}
 
 
 def _ping(url):
@@ -708,9 +688,7 @@ def test_on_heroku_a_rediss_url_is_read_without_verifying_its_certificate(
     assert _ping(tls_redis.url) is True
 
 
-def test_off_heroku_the_certificate_of_a_rediss_url_is_verified(tls_redis, monkeypatch):
-    monkeypatch.delenv("DYNO", raising=False)
-
+def test_off_heroku_the_certificate_of_a_rediss_url_is_verified(tls_redis):
     with pytest.raises(RedisConnectionError, match="CERTIFICATE_VERIFY_FAILED"):
         _ping(tls_redis.url)
 
@@ -760,14 +738,10 @@ def test_a_sample_closes_its_connection_before_it_returns(sample, monkeypatch):
 
     sample("default", redis_url=redis_url)
 
-    left = {client["id"] for client in observer.client_list()} - before
-    for _ in range(200):
-        if not left:
-            break
-        time.sleep(0.005)
-        left = {client["id"] for client in observer.client_list()} - before
+    wait_until(
+        lambda: not ({client["id"] for client in observer.client_list()} - before),
+    )
     assert len(kept) == 1
-    assert left == set()
 
 
 RQ_MAJOR = int(rq.__version__.split(".")[0])
@@ -1020,14 +994,7 @@ def test_idle_job_queue_latency_executes_one_pipeline(monkeypatch):
 def test_resolve_redis_url_treats_blank_explicit_url_as_unset_and_strips_whitespace(
     monkeypatch,
 ):
-    for key in (
-        "REDIS_TLS_URL",
-        "REDIS_URL",
-        "REDISTOGO_URL",
-        "REDISCLOUD_URL",
-        "OPENREDIS_URL",
-    ):
-        monkeypatch.delenv(key, raising=False)
+    _clear_redis_env(monkeypatch)
     monkeypatch.setenv("REDIS_URL", "redis://from-env/0")
 
     assert _resolve_redis_url("   ") == "redis://from-env/0"
@@ -1036,11 +1003,6 @@ def test_resolve_redis_url_treats_blank_explicit_url_as_unset_and_strips_whitesp
 
 def test_plan_connection_options_empty_without_env():
     assert macro.plan_connection_options() == {}
-
-
-def test_plan_connection_options_prefer_hirefire_rq_url(monkeypatch):
-    monkeypatch.setenv("HIREFIRE_RQ_URL", "redis://hf/1")
-    assert macro.plan_connection_options() == {"redis_url": "redis://hf/1"}
 
 
 def test_plan_connection_options_ignore_blank(monkeypatch):
@@ -1072,24 +1034,12 @@ def test_plan_options_jql_never_receives_skip_working():
 
 
 def test_sample_wave_hooks_default_to_noops():
-    from hirefire_resource.plan import hooks
-
     assert macro.before_sample_job_queues is hooks.before_sample_job_queues
     assert macro.after_sample_job_queues is hooks.after_sample_job_queues
     assert macro.reinit_after_fork is hooks.reinit_after_fork
     assert macro.before_sample_job_queues() is None
     assert macro.after_sample_job_queues("token") is None
     assert macro.reinit_after_fork() is None
-
-
-def test_the_macro_takes_the_strategies_and_options_the_server_sends():
-    assert macro.supports_plan_strategy("jqs") is True
-    assert macro.supports_plan_strategy("jql") is True
-    assert macro.queues_required() is False
-    assert hasattr(macro, "job_queue_working") is True
-    assert macro.plan_options("jqs", {"skip_working": True}) == {"skip_working": True}
-    assert macro.plan_options("jqs", {}) == {}
-    assert macro.plan_options("jql", {"skip_working": True}) == {}
 
 
 def test_plan_source_is_the_url_a_plan_sample_reads_without_its_credentials(

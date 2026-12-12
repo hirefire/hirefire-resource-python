@@ -1,4 +1,5 @@
 import ast
+import importlib
 import inspect
 from collections.abc import Iterator
 from pathlib import Path
@@ -69,8 +70,6 @@ def test_job_queue_macros_have_inline_annotations_in_source():
 
 
 def test_public_modules_declare_explicit_all_exports():
-    import importlib
-
     expected = {
         "hirefire_resource": {"HireFire", "__version__"},
         "hirefire_resource.errors": {

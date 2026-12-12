@@ -96,8 +96,5 @@ line-length = 88
 select = ["E", "W", "F", "I", "UP", "B", "C4", "PIE"]
 ignore = ["E501", "UP038"]
 
-[tool.ruff.lint.per-file-ignores]
-"tests/**" = ["F811"]
-
 [tool.ruff.lint.isort]
 known-first-party = ["hirefire_resource"]

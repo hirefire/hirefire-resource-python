@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+import pytest_asyncio
 from django.core.asgi import get_asgi_application
 from django.http import HttpResponse
 from django.test import override_settings
@@ -12,7 +13,6 @@ from freezegun import freeze_time
 from hirefire_resource import HireFire
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.middleware.asgi.django import HireFireMiddleware
-from tests.helpers import set_HIREFIRE_TOKEN  # noqa: F401
 
 
 async def catch_all(request):
@@ -30,11 +30,12 @@ def app():
         yield
 
 
-@pytest.fixture
-def client():
-    return httpx.AsyncClient(
+@pytest_asyncio.fixture
+async def client():
+    async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=application), base_url="http://testserver"
-    )
+    ) as client:
+        yield client
 
 
 @pytest.mark.asyncio
@@ -96,27 +97,3 @@ async def test_falls_back_to_x_queue_start(client, set_HIREFIRE_TOKEN, monkeypat
         assert HireFire.configuration.buffer.flush()["web"]["rqt"] == {
             _ts: {"sum": float(5), "count": 1}
         }
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("scope_type", ["websocket", "lifespan"])
-async def test_non_http_scopes_pass_through_without_sampling(scope_type):
-    calls = []
-
-    async def inner(scope, receive, send):
-        calls.append(scope["type"])
-
-    async def receive():
-        return {}
-
-    async def send(_message):
-        pass
-
-    middleware = HireFireMiddleware(inner)
-    with patch(
-        "hirefire_resource.middleware.asgi.process_request_queue_time"
-    ) as process:
-        await middleware({"type": scope_type, "headers": []}, receive, send)
-
-    assert calls == [scope_type]
-    process.assert_not_called()

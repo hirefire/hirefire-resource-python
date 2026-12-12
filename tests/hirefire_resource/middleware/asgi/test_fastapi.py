@@ -10,7 +10,6 @@ from freezegun import freeze_time
 from hirefire_resource import HireFire
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.middleware.asgi.starlette import HireFireMiddleware
-from tests.helpers import set_HIREFIRE_TOKEN  # noqa: F401
 
 app = FastAPI()
 app.add_middleware(HireFireMiddleware)

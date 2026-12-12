@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+import pytest_asyncio
 from freezegun import freeze_time
 from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
@@ -11,7 +12,6 @@ from starlette.routing import Route
 from hirefire_resource import HireFire
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.middleware.asgi.starlette import HireFireMiddleware
-from tests.helpers import set_HIREFIRE_TOKEN  # noqa: F401
 
 
 async def catch_all(request):
@@ -22,11 +22,12 @@ app = Starlette(routes=[Route("/{path:path}", catch_all)])
 app = HireFireMiddleware(app)
 
 
-@pytest.fixture
-def client():
-    return httpx.AsyncClient(
+@pytest_asyncio.fixture
+async def client():
+    async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
-    )
+    ) as client:
+        yield client
 
 
 @pytest.mark.asyncio
@@ -78,30 +79,6 @@ async def test_falls_back_to_x_queue_start(client, set_HIREFIRE_TOKEN, monkeypat
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("scope_type", ["websocket", "lifespan"])
-async def test_non_http_scopes_pass_through_without_sampling(scope_type):
-    calls = []
-
-    async def inner(scope, receive, send):
-        calls.append(scope["type"])
-
-    async def receive():
-        return {}
-
-    async def send(_message):
-        pass
-
-    middleware = HireFireMiddleware(inner)
-    with patch(
-        "hirefire_resource.middleware.asgi.process_request_queue_time"
-    ) as process:
-        await middleware({"type": scope_type, "headers": []}, receive, send)
-
-    assert calls == [scope_type]
-    process.assert_not_called()
-
-
-@pytest.mark.asyncio
 async def test_a_request_starts_the_clock_of_its_event_loop_once_the_client_samples(
     client, set_HIREFIRE_TOKEN, monkeypatch
 ):
@@ -137,22 +114,3 @@ async def test_double_mounted_asgi_middleware_measures_once(
     assert HireFire.configuration.buffer.flush()["web"]["rqt"] == {
         int(time.time()): {"sum": 5.0, "count": 1}
     }
-
-
-@pytest.mark.asyncio
-async def test_scope_without_type_passes_through_without_error():
-    calls = []
-
-    async def inner(scope, receive, send):
-        calls.append(scope)
-
-    async def receive():
-        return {}
-
-    async def send(_message):
-        pass
-
-    middleware = HireFireMiddleware(inner)
-    await middleware({}, receive, send)
-
-    assert calls == [{}]

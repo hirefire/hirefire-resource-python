@@ -47,7 +47,6 @@ def test_dyno_bare_web_is_noop(config):
 
 
 def test_dyno_bare_web_warns_once(config, caplog):
-    caplog.set_level(logging.WARNING)
     config.dyno("web")
     config.dyno("Web")
     assert caplog.text.count('config.dyno("web") is deprecated') == 1
@@ -216,7 +215,6 @@ def test_soft_identity_re_resolves(config, monkeypatch):
 def test_soft_identity_over_max_bytes_disables_http_and_cpu_and_warns_once(
     config, monkeypatch, caplog
 ):
-    caplog.set_level(logging.ERROR)
     monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "w" * 129)
     assert config.soft_identity() is None
     assert "exceeds 128 bytes" in caplog.text
@@ -280,7 +278,6 @@ def test_always_on_cpu_when_identity_resolves(config, monkeypatch):
 
 
 def test_cpu_disabled_when_identity_unresolved(config, caplog):
-    caplog.set_level(logging.WARNING)
     assert config.active_cpu_sources() == []
     assert "CPU metrics disabled" in caplog.text
 
@@ -309,7 +306,7 @@ def test_buffer_and_dispatcher_lazy(config):
     assert config.dispatcher is config.dispatcher
 
 
-def test_stop_dispatcher_stops_memoized_dispatcher(config):
+def test_stop_dispatcher_stops_memoized_dispatcher(config, monkeypatch):
     dispatcher = config.dispatcher
     called = {}
 
@@ -317,7 +314,7 @@ def test_stop_dispatcher_stops_memoized_dispatcher(config):
         called["flush"] = flush
         return True
 
-    dispatcher.stop = stop  # type: ignore[method-assign]
+    monkeypatch.setattr(dispatcher, "stop", stop)
     config.stop_dispatcher(flush=False)
     assert called["flush"] is False
 
@@ -337,7 +334,6 @@ def test_rqt_not_enabled_for_render_worker_without_traffic(config, monkeypatch):
 def test_heroku_config_var_conflict_warned_only_once(config, monkeypatch, caplog):
     monkeypatch.setenv("DYNO", "worker.1")
     monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web")
-    caplog.set_level(logging.WARNING)
     config.active_cpu_sources()
     config.http_name()
     assert caplog.text.count("app-wide") == 1

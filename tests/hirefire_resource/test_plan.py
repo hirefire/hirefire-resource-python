@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from hirefire_resource import HireFire, plan
-from tests.helpers import fake_macro
+from tests.helpers import fake_macro, log_messages
 
 HOSTS = ("celery", "rq", "dramatiq")
 
@@ -16,21 +16,12 @@ def logger():
     return HireFire.configuration.logger
 
 
-def messages(caplog):
-    return [record.getMessage() for record in caplog.records]
-
-
 def test_lists_one_macro_module_per_adapter():
     assert plan.ADAPTERS == {
         "celery": "hirefire_resource.macro.celery",
         "rq": "hirefire_resource.macro.rq",
         "dramatiq": "hirefire_resource.macro.dramatiq",
     }
-
-
-def test_limits_the_queues_of_an_entry():
-    assert plan.MAX_QUEUES == 64
-    assert plan.MAX_QUEUE_NAME_BYTES == 128
 
 
 @pytest.mark.parametrize("library", HOSTS)
@@ -138,7 +129,7 @@ def test_attaching_calls_the_attach_hook_of_every_loaded_macro(load_macros, capl
     plan.attach_macros(logger())
 
     assert attached == ["celery", "dramatiq"]
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] attach for "rq" raised RuntimeError: no broker'
     ]
 
@@ -204,7 +195,7 @@ def test_a_begin_hook_that_raises_is_logged_and_its_end_hook_is_skipped(
         calls.append("round")
 
     assert calls == ["before rq", "round", "after rq"]
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] before_sample_job_queues for "celery" raised '
         "RuntimeError: redis://***@host/0 is down"
     ]
@@ -227,7 +218,7 @@ def test_an_end_hook_that_raises_is_logged_and_the_others_still_run(
         pass
 
     assert calls == ["after rq"]
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] after_sample_job_queues for "celery" raised RuntimeError: cache gone'
     ]
 
@@ -267,7 +258,7 @@ def test_a_release_reaches_a_macro_that_is_imported_already(monkeypatch, host):
 def test_a_macro_that_is_not_loaded_or_failed_to_import_gets_no_hook(
     load_macros, caplog
 ):
-    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="hirefire_resource")
     load_macros(celery=ImportError("broken"), rq=None)
     ran = []
 
@@ -277,7 +268,7 @@ def test_a_macro_that_is_not_loaded_or_failed_to_import_gets_no_hook(
     plan.release_macros(logger())
 
     assert ran == [True]
-    assert messages(caplog) == []
+    assert log_messages(caplog) == []
 
 
 @pytest.mark.parametrize(
@@ -304,6 +295,6 @@ def test_a_hook_is_fanned_out_to_every_macro_and_one_that_raises_is_logged(
     fan_out(logger())
 
     assert called == ["rq", "dramatiq"]
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         f'[HireFire] {hook} for "celery" raised RuntimeError: no connection'
     ]

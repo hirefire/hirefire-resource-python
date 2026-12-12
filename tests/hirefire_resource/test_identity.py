@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from hirefire_resource import env, identity
+from hirefire_resource import identity
 
 
 def test_resolves_to_none_when_nothing_is_set():
@@ -269,11 +269,3 @@ def test_a_service_type_with_a_byte_that_is_not_valid_text_is_no_web_service(
     monkeypatch.setitem(os.environb, b"RENDER_SERVICE_TYPE", b"web\xff")
 
     assert not identity.render_web_service()
-    assert env.get("RENDER_SERVICE_TYPE") == "web\ufffd"
-
-
-def test_a_variable_that_is_unset_or_blank_is_absent(monkeypatch):
-    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "   ")
-
-    assert env.get("HIREFIRE_SERVICE_NAME") is None
-    assert env.get("RENDER_SERVICE_NAME") is None

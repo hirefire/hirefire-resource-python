@@ -15,12 +15,7 @@ from hirefire_resource import HireFire
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.middleware.wsgi.django import HireFireMiddleware
 from hirefire_resource.requests import Requests
-from tests.helpers import (  # noqa: F401
-    STARTING,
-    at,
-    boot_in_a_new_process,
-    set_HIREFIRE_TOKEN,
-)
+from tests.helpers import STARTING, at, boot_in_a_new_process
 
 
 def catch_all(request):

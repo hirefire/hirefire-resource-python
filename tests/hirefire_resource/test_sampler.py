@@ -9,7 +9,7 @@ from hirefire_resource import HireFire, plan
 from hirefire_resource.configuration import Configuration
 from hirefire_resource.errors import SampleIncompleteError, SampleNotReadyError
 from hirefire_resource.sampler import Sampler
-from tests.helpers import fake_macro
+from tests.helpers import fake_macro, log_messages
 
 RQ_SIZE = {"name": "worker", "strategy": "jqs", "adapter": "rq", "queues": ["default"]}
 LOCAL = {"name": "worker", "strategy": "jql"}
@@ -36,10 +36,6 @@ def sampled(config):
         }
         for name, strategies in config.buffer.flush().items()
     }
-
-
-def messages(caplog, level=logging.WARNING):
-    return [record.getMessage() for record in caplog.records if record.levelno >= level]
 
 
 def raises(error):
@@ -135,7 +131,7 @@ def test_a_local_sampler_that_raises_is_logged_and_the_next_entry_is_sampled(
     sampler.round([LOCAL, {"name": "mailer", "strategy": "jql"}], always)
 
     assert sampled(config) == {"mailer": {"jql": [18]}}
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] The sampler for "worker" raised '
         "RuntimeError: redis://***@host/0 is down"
     ]
@@ -150,19 +146,19 @@ def test_an_async_local_sampler_that_raises_is_logged(config, sampler, caplog):
     sampler.round([LOCAL], always)
 
     assert sampled(config) == {}
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] The sampler for "worker" raised RuntimeError: Redis down'
     ]
 
 
 def test_a_sampler_that_is_not_ready_is_dropped_without_a_line(config, sampler, caplog):
-    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="hirefire_resource")
     config.dyno("worker", raises(SampleNotReadyError("still counting")))
 
     sampler.round([LOCAL], always)
 
     assert sampled(config) == {}
-    assert messages(caplog, logging.DEBUG) == []
+    assert log_messages(caplog, logging.DEBUG) == []
 
 
 @pytest.mark.parametrize(
@@ -182,7 +178,7 @@ def test_a_value_that_is_not_a_non_negative_number_is_dropped_and_logged(
     sampler.round([LOCAL], always)
 
     assert sampled(config) == {}
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         f'[HireFire] The sampler for "worker" returned {shown}, '
         "expected a non-negative number. Sample dropped."
     ]
@@ -207,7 +203,7 @@ def test_coercible_sampler_values_are_recorded_as_numbers(
 
     (sample,) = sampled(config)["worker"]["jql"]
     assert (type(sample), sample) == (type(recorded), recorded)
-    assert messages(caplog) == []
+    assert log_messages(caplog) == []
 
 
 def test_a_sample_that_returns_after_the_round_ended_is_not_recorded(config, sampler):
@@ -274,7 +270,7 @@ def test_an_entry_with_a_problem_is_logged_once_and_not_sampled(
 
     assert called == []
     assert sampled(config) == {}
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] Plan adapter "rq" does not support strategy "jqs" for "worker". '
         "Entry skipped.",
         '[HireFire] Plan adapter "rq" does not support strategy "jqs" for "mailer". '
@@ -304,7 +300,7 @@ def test_the_entries_without_a_problem_are_sampled_next_to_one_with_a_problem(
     sampler.round(plan_entries, always)
 
     assert sampled(config) == {"worker": {"jqs": [6]}}
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] Plan adapter "celery" for "mailer" requires named queues. '
         "Entry skipped.",
         '[HireFire] Unknown plan adapter "sidekiq" for "search". Entry skipped.',
@@ -318,7 +314,7 @@ def test_a_macro_that_fails_to_import_is_logged_once_for_all_its_entries(
 
     sampler.round([RQ_SIZE, {**RQ_SIZE, "name": "mailer"}], always)
 
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] Plan adapter "rq" could not be imported '
         "(ImportError: No module named 'redis'). Its entries are skipped."
     ]
@@ -333,7 +329,7 @@ def test_a_plan_entry_without_a_local_sampler_of_its_name_warns_once(
     sampler.round([LOCAL], always)
 
     assert sampled(config) == {}
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] No config.dyno sampler is named "worker", so this process '
         "samples nothing for it. Check the name, or select a Worker Library for "
         "it in the HireFire UI."
@@ -344,12 +340,12 @@ def test_a_plan_entry_without_a_local_sampler_of_its_name_warns_once(
 def test_a_process_without_local_samplers_skips_a_local_entry_in_silence(
     config, sampler, caplog
 ):
-    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="hirefire_resource")
 
     sampler.round([LOCAL], always)
 
     assert sampled(config) == {}
-    assert messages(caplog, logging.DEBUG) == []
+    assert log_messages(caplog, logging.DEBUG) == []
 
 
 def test_an_adapter_entry_records_what_the_macro_returns(config, sampler, load_macros):
@@ -382,7 +378,7 @@ def test_an_adapter_entry_wins_over_a_local_sampler_of_its_name_and_says_so_once
 
     assert local == []
     assert sampled(config) == {"worker": {"jqs": [7]}}
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] A Worker Library is configured for "worker" in the HireFire '
         'UI, so config.dyno("worker") with a local sampler is ignored. You can '
         "remove that local configuration. The Worker Library is used instead."
@@ -391,7 +387,7 @@ def test_an_adapter_entry_wins_over_a_local_sampler_of_its_name_and_says_so_once
 
 
 def test_a_queue_list_over_the_limit_is_cut_and_logged_once_with_its_entry(
-    config, sampler, load_macros, caplog
+    sampler, load_macros, caplog
 ):
     seen = []
     load_macros(
@@ -405,7 +401,7 @@ def test_a_queue_list_over_the_limit_is_cut_and_logged_once_with_its_entry(
     sampler.round([{**RQ_SIZE, "queues": names}], always)
 
     assert seen == [tuple(names[:-1])] * 2
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] Plan queue list for "worker" truncated to 64 names.'
     ]
 
@@ -422,9 +418,8 @@ def working_macro(
 
 
 def test_the_broker_that_plan_samples_read_is_logged_once_per_adapter_and_broker(
-    config, sampler, load_macros, caplog
+    sampler, load_macros, caplog
 ):
-    caplog.set_level(logging.INFO)
     source = ["redis://***@host:6379/0"]
     load_macros(
         rq=fake_macro(
@@ -439,7 +434,7 @@ def test_the_broker_that_plan_samples_read_is_logged_once_per_adapter_and_broker
     source[0] = "redis://other:6379/0"
     sampler.round([RQ_SIZE], always)
 
-    assert messages(caplog, logging.INFO) == [
+    assert log_messages(caplog, logging.INFO) == [
         '[HireFire] Plan samples for "rq" read redis://***@host:6379/0.',
         '[HireFire] Plan samples for "rq" read redis://other:6379/0.',
     ]
@@ -484,7 +479,7 @@ def test_the_working_count_is_sampled_when_the_main_sample_is_invalid_or_raises(
     sampler.round([{**RQ_SIZE, "strategy": "jql"}], always)
     assert sampled(config) == {"worker": {"wrk": [3]}}
 
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] Plan sampler for "worker" returned int("-1"), '
         "expected a non-negative number. Sample dropped.",
         '[HireFire] Plan sampler for "worker" raised RuntimeError: timeout',
@@ -502,7 +497,7 @@ def test_a_working_count_that_is_invalid_or_raises_leaves_the_main_sample(
     sampler.round([{**RQ_SIZE, "strategy": "jql"}], always)
     assert sampled(config) == {"worker": {"jql": [4]}}
 
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] Plan working sampler for "worker" returned str("three"), '
         "expected a non-negative number. Sample dropped.",
         '[HireFire] Plan working sampler for "worker" raised RuntimeError: timeout',
@@ -512,7 +507,7 @@ def test_a_working_count_that_is_invalid_or_raises_leaves_the_main_sample(
 def test_an_adapter_sample_that_is_not_ready_is_dropped_without_a_line(
     config, sampler, load_macros, caplog
 ):
-    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="hirefire_resource")
     not_ready = raises(SampleNotReadyError("still counting"))
 
     load_macros(rq=working_macro(size=not_ready))
@@ -523,7 +518,7 @@ def test_an_adapter_sample_that_is_not_ready_is_dropped_without_a_line(
     sampler.round([{**RQ_SIZE, "strategy": "jql"}], always)
     assert sampled(config) == {"worker": {"jql": [4]}}
 
-    assert messages(caplog, logging.DEBUG) == []
+    assert log_messages(caplog, logging.DEBUG) == []
 
 
 def test_an_adapter_sample_that_is_incomplete_is_logged(
@@ -536,7 +531,7 @@ def test_an_adapter_sample_that_is_incomplete_is_logged(
     sampler.round([{**RQ_SIZE, "strategy": "jql"}], always)
 
     assert sampled(config) == {"worker": {"wrk": [3]}}
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] Plan sampler for "worker" raised '
         "SampleIncompleteError: counts are stale"
     ]
@@ -564,7 +559,7 @@ def test_a_hook_that_raises_while_an_entry_is_read_is_logged_for_that_entry(
     sampler.round([RQ_SIZE, {**RQ_SIZE, "name": "mailer", "adapter": "celery"}], always)
 
     assert sampled(config) == {"mailer": {"jqs": [2]}}
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         '[HireFire] Plan sampler for "worker" raised RuntimeError: no settings'
     ]
 
@@ -577,7 +572,7 @@ def test_a_decimal_that_a_macro_returns_is_recorded_as_a_float(
     sampler.round([RQ_SIZE], always)
 
     assert sampled(config) == {"worker": {"jqs": [3.0]}}
-    assert messages(caplog) == []
+    assert log_messages(caplog) == []
 
 
 def test_a_round_runs_inside_the_begin_and_end_hooks_of_the_macros(
@@ -622,15 +617,14 @@ def test_a_round_returns_its_timing_with_one_entry_per_sampled_plan_entry(
 def test_a_round_logs_its_timing_only_when_verbose_is_set(
     config, sampler, monkeypatch, caplog
 ):
-    caplog.set_level(logging.INFO)
     config.dyno("worker", lambda: 1)
 
     sampler.round([LOCAL], always)
-    assert messages(caplog, logging.INFO) == []
+    assert log_messages(caplog, logging.INFO) == []
 
     monkeypatch.setenv("HIREFIRE_VERBOSE", "1")
     sampler.round([LOCAL], always)
-    lines = messages(caplog, logging.INFO)
+    lines = log_messages(caplog, logging.INFO)
     assert lines[0].startswith("[HireFire] sample_job_queues wave_ms=")
     assert lines[1].startswith(
         "[HireFire] sample adapter=None strategy=jql queues= ms="

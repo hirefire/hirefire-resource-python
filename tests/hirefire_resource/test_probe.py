@@ -1,6 +1,8 @@
 import logging
 import time
 
+import pytest
+
 from hirefire_resource.probe import Probe
 
 
@@ -107,12 +109,8 @@ def test_measure_does_not_record_when_callable_raises():
     def boom():
         raise RuntimeError("boom")
 
-    try:
+    with pytest.raises(RuntimeError):
         probe.measure({"strategy": "jql"}, boom)
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError("expected RuntimeError")
 
     assert probe.finish()["ops"] == []
 
@@ -124,12 +122,8 @@ def test_measure_keeps_prior_ops_when_later_raises():
     def boom():
         raise RuntimeError("boom")
 
-    try:
+    with pytest.raises(RuntimeError):
         probe.measure({"strategy": "jqs"}, boom)
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError("expected RuntimeError")
 
     payload = probe.finish()
     assert len(payload["ops"]) == 1

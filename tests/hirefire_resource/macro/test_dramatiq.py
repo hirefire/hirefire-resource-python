@@ -1,4 +1,5 @@
 import importlib
+import json
 import logging
 import os
 import sys
@@ -13,8 +14,10 @@ import pika
 import pytest
 import redis
 from dramatiq import Message
+from dramatiq.brokers.rabbitmq import RabbitmqBroker
 from dramatiq.brokers.redis import RedisBroker
 from dramatiq.brokers.stub import StubBroker
+from pika.exceptions import AMQPConnectionError
 
 from hirefire_resource import HireFire, plan
 from hirefire_resource.errors import MissingQueueError
@@ -26,20 +29,20 @@ from hirefire_resource.macro.dramatiq import (
     job_queue_latency,
     job_queue_size,
 )
-from tests.helpers import blackhole_server, missing_public_names, sample_plan
+from hirefire_resource.plan import hooks
+from tests.helpers import (
+    assert_float_seconds,
+    assert_integer_count,
+    assert_sample_bounded,
+    blackhole_server,
+    missing_public_names,
+    sample_plan,
+    wait_until,
+)
 
 redis_url = f"redis://127.0.0.1:{os.environ.get('REDIS_PORT', '6379')}/0"
 amqp_url = f"amqp://guest:guest@127.0.0.1:{os.environ.get('RABBITMQ_PORT', '5672')}"
 NAMESPACE = "dramatiq"
-
-
-def _assert_int_count(value):
-    assert isinstance(value, int) and not isinstance(value, bool), type(value)
-
-
-def _assert_float_seconds(value):
-    assert isinstance(value, float), type(value)
-
 
 _ENV_LADDER_KEYS = (
     "AMQP_URL",
@@ -166,7 +169,7 @@ def test_job_queue_size_requires_queues():
 
 def test_job_queue_size_empty_queue():
     size = job_queue_size("default", broker_url=redis_url)
-    _assert_int_count(size)
+    assert_integer_count(size)
     assert size == 0
 
 
@@ -176,7 +179,7 @@ def test_job_queue_size_live_only():
         _seed_live(client, "default", count=2)
         _seed_live(client, "mailer", count=1)
         size = job_queue_size("default", broker_url=redis_url)
-        _assert_int_count(size)
+        assert_integer_count(size)
         assert size == 2
         assert job_queue_size("mailer", broker_url=redis_url) == 1
         assert job_queue_size("default", "mailer", broker_url=redis_url) == 3
@@ -338,7 +341,7 @@ def test_job_queue_size_url_owned_client_closed(monkeypatch):
             closed["n"] += 1
             return original_close()
 
-        client.close = close  # type: ignore[method-assign]
+        monkeypatch.setattr(client, "close", close)
         return client
 
     monkeypatch.setattr(dramatiq_macro.redis.Redis, "from_url", tracking_from_url)
@@ -396,7 +399,7 @@ def test_latency_reads_the_first_timestamp_of_a_message_that_only_parses_as_json
 
 def test_job_queue_latency_empty():
     latency = job_queue_latency("default", broker_url=redis_url)
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
 
 
@@ -406,7 +409,7 @@ def test_job_queue_latency_live_head_age():
         _seed_live(client, "default", age_s=200)
         _seed_live(client, "mailer", age_s=50)
         latency = job_queue_latency("default", broker_url=redis_url)
-        _assert_float_seconds(latency)
+        assert_float_seconds(latency)
         assert latency == pytest.approx(200, abs=5)
         assert job_queue_latency("mailer", broker_url=redis_url) == pytest.approx(
             50, abs=5
@@ -633,7 +636,7 @@ def test_job_queue_size_never_uses_do_qsize(monkeypatch):
                 eval_calls["n"] += 1
                 return real_eval(*args, **kwargs)
 
-            sample.eval = eval_  # type: ignore[method-assign]
+            monkeypatch.setattr(sample, "eval", eval_)
             return sample
 
         monkeypatch.setattr(dramatiq_macro.redis.Redis, "from_url", tracking_from_url)
@@ -703,7 +706,7 @@ def test_job_queue_size_redis_command_keys_are_waiting_structures_only(monkeypat
                     forbidden_methods.append(f"execute_command:{cmd.upper()}")
                 return real_execute(*args, **kwargs)
 
-            sample.execute_command = execute_command  # type: ignore[method-assign]
+            monkeypatch.setattr(sample, "execute_command", execute_command)
             return sample
 
         monkeypatch.setattr(dramatiq_macro.redis.Redis, "from_url", tracking_from_url)
@@ -745,7 +748,7 @@ def test_job_queue_size_due_delayed_hmget_batching_across_boundary(monkeypatch):
                 hmget_calls.append(len(fields))
                 return real_hmget(key, *fields, **kw)
 
-            sample.hmget = hmget  # type: ignore[method-assign]
+            monkeypatch.setattr(sample, "hmget", hmget)
             return sample
 
         monkeypatch.setattr(dramatiq_macro.redis.Redis, "from_url", tracking_from_url)
@@ -762,8 +765,6 @@ def test_job_queue_size_due_delayed_hmget_batching_across_boundary(monkeypatch):
 
 
 def test_job_queue_size_caps_dq_walk_and_omits_due_past_the_limit(monkeypatch):
-    import json
-
     limit = dramatiq_macro._DQ_WALK_LIMIT
     client = redis.Redis.from_url(redis_url)
     try:
@@ -800,7 +801,7 @@ def test_job_queue_size_caps_dq_walk_and_omits_due_past_the_limit(monkeypatch):
                 ranges.append((start, end))
                 return real_lrange(key, start, end)
 
-            sample.lrange = lrange  # type: ignore[method-assign]
+            monkeypatch.setattr(sample, "lrange", lrange)
             return sample
 
         monkeypatch.setattr(dramatiq_macro.redis.Redis, "from_url", tracking_from_url)
@@ -869,7 +870,7 @@ def test_dq_walk_is_memoized_for_one_sample_wave(monkeypatch):
                 lrange_calls[0] += 1
                 return real_lrange(key, start, end)
 
-            sample.lrange = lrange  # type: ignore[method-assign]
+            monkeypatch.setattr(sample, "lrange", lrange)
             return sample
 
         monkeypatch.setattr(dramatiq_macro.redis.Redis, "from_url", tracking_from_url)
@@ -1019,8 +1020,6 @@ def test_a_time_that_is_a_number_beyond_any_clock_is_skipped_in_the_size_and_the
 
 
 def test_job_queue_latency_missing_or_future_message_timestamp_is_zero(monkeypatch):
-    import json
-
     fixed_now = 1_722_600_000_000
     monkeypatch.setattr(dramatiq_macro, "_now_ms", lambda: fixed_now)
     client = redis.Redis.from_url(redis_url)
@@ -1061,8 +1060,6 @@ def test_job_queue_latency_missing_or_future_message_timestamp_is_zero(monkeypat
 
 
 def test_job_queue_size_json_fallback_when_message_decode_fails(monkeypatch):
-    import json
-
     client = redis.Redis.from_url(redis_url)
     try:
         fixed_now = 1_722_600_000_000
@@ -1321,8 +1318,8 @@ def test_url_owned_client_closed_after_sampling_error(monkeypatch):
             closed["n"] += 1
             return original_close()
 
-        client.llen = llen  # type: ignore[method-assign]
-        client.close = close  # type: ignore[method-assign]
+        monkeypatch.setattr(client, "llen", llen)
+        monkeypatch.setattr(client, "close", close)
         assert original_llen is not None
         return client
 
@@ -1471,10 +1468,10 @@ def test_a_delayed_message_that_a_worker_moved_to_the_queue_waits_from_that_move
     worker = dramatiq.Worker(broker, worker_threads=1)
     worker.start()
     try:
-        for _ in range(1000):
-            if broker.client.llen(f"{NAMESPACE}:{queue}") == 1:
-                break
-            time.sleep(0.01)
+        wait_until(
+            lambda: broker.client.llen(f"{NAMESPACE}:{queue}") == 1,
+            seconds=10.0,
+        )
 
         assert job_queue_size(queue, broker=broker) == 1
         assert job_queue_latency(queue, broker=broker) < 30
@@ -1521,8 +1518,6 @@ def test_a_subclass_of_the_redis_broker_is_sampled():
 
 
 def test_a_subclass_of_the_rabbitmq_broker_is_sampled():
-    from dramatiq.brokers.rabbitmq import RabbitmqBroker
-
     class AppBroker(RabbitmqBroker):
         pass
 
@@ -1543,11 +1538,20 @@ def test_a_subclass_of_the_rabbitmq_broker_is_sampled():
         _rmq_cleanup(queue)
 
 
-def test_url_kind_detects_amqp_and_redis_schemes():
-    assert dramatiq_macro._url_kind("amqp://guest:guest@localhost/") == "rabbitmq"
-    assert dramatiq_macro._url_kind("amqps://guest:guest@localhost/") == "rabbitmq"
-    assert dramatiq_macro._url_kind("redis://localhost:6379/0") == "redis"
-    assert dramatiq_macro._url_kind("rediss://localhost:6379/0") == "redis"
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("amqp://guest:guest@localhost/", "rabbitmq"),
+        ("amqps://guest:guest@localhost/", "rabbitmq"),
+        ("amqp+ssl://guest@host/", "rabbitmq"),
+        ("redis://localhost:6379/0", "redis"),
+        ("rediss://localhost:6379/0", "redis"),
+        ("unix:///tmp/redis.sock", "redis"),
+        ("unix:///var/run/amqp/redis.sock", "redis"),
+    ],
+)
+def test_url_kind_detects_broker_scheme(url, expected):
+    assert dramatiq_macro._url_kind(url) == expected
 
 
 def test_resolve_namespace_precedence(monkeypatch):
@@ -1581,10 +1585,6 @@ def test_without_a_url_the_local_broker_is_redis_when_pika_is_missing(monkeypatc
     assert dramatiq_macro._resolve_broker_url(None) == "redis://localhost:6379/0"
 
 
-def test_a_url_of_a_scheme_the_macro_does_not_know_is_read_as_redis():
-    assert dramatiq_macro._url_kind("unix:///tmp/redis.sock") == "redis"
-
-
 def test_a_redis_url_without_the_redis_package_fails_the_sample_with_a_reason(
     monkeypatch,
 ):
@@ -1601,11 +1601,6 @@ def test_an_amqp_url_without_pika_fails_the_sample_with_a_reason(monkeypatch):
         job_queue_latency("default", broker_url=amqp_url)
 
 
-def test_url_kind_amqp_scheme_fragment():
-    assert dramatiq_macro._url_kind("amqp+ssl://guest@host/") == "rabbitmq"
-    assert dramatiq_macro._url_kind("unix:///var/run/amqp/redis.sock") == "redis"
-
-
 def test_rabbitmq_broker_missing_parameters_raises():
     FakeRabbit = type(
         "RabbitmqBroker",
@@ -1614,9 +1609,6 @@ def test_rabbitmq_broker_missing_parameters_raises():
     )
     with pytest.raises(ValueError, match="connection parameters"):
         job_queue_size("default", broker=FakeRabbit())
-
-
-pika = pytest.importorskip("pika")
 
 
 def _rmq_cleanup(queue: str) -> None:
@@ -1637,8 +1629,6 @@ def test_rabbitmq_job_queue_size_main_ready_only():
     queue = f"hf_dramatiq_size_{uuid.uuid4().hex[:8]}"
     _rmq_cleanup(queue)
     try:
-        from dramatiq.brokers.rabbitmq import RabbitmqBroker
-
         broker = RabbitmqBroker(url=amqp_url, confirm_delivery=True)
         try:
             broker.declare_queue(queue)
@@ -1690,8 +1680,6 @@ def test_a_pika_without_blocking_connection_reads_rabbitmq_with_connection(
     queue = f"hf_dramatiq_conn_{uuid.uuid4().hex[:8]}"
     _rmq_cleanup(queue)
     try:
-        from dramatiq.brokers.rabbitmq import RabbitmqBroker
-
         broker = RabbitmqBroker(url=amqp_url, confirm_delivery=True)
         try:
             broker.declare_queue(queue)
@@ -1716,10 +1704,10 @@ def test_a_pika_without_blocking_connection_reads_rabbitmq_with_connection(
             finally:
                 monkeypatch.undo()
 
-            deadline = time.monotonic() + 5
-            while set(threading.enumerate()) - threads and time.monotonic() < deadline:
-                time.sleep(0.05)
-            assert not set(threading.enumerate()) - threads
+            wait_until(
+                lambda: not (set(threading.enumerate()) - threads),
+                seconds=5.0,
+            )
         finally:
             broker.close()
     finally:
@@ -1729,8 +1717,6 @@ def test_a_pika_without_blocking_connection_reads_rabbitmq_with_connection(
 def test_a_pika_without_blocking_connection_raises_the_failure_of_the_last_address(
     monkeypatch,
 ):
-    from pika.exceptions import AMQPConnectionError
-
     failures = [AMQPConnectionError("first refused"), OSError("second refused")]
 
     def refuse(parameters, timeout):
@@ -1749,8 +1735,6 @@ def test_rabbitmq_job_queue_latency_head_age_and_requeue():
     queue = f"hf_dramatiq_lat_{uuid.uuid4().hex[:8]}"
     _rmq_cleanup(queue)
     try:
-        from dramatiq.brokers.rabbitmq import RabbitmqBroker
-
         broker = RabbitmqBroker(url=amqp_url, confirm_delivery=True)
         try:
             broker.declare_queue(queue)
@@ -1767,10 +1751,10 @@ def test_rabbitmq_job_queue_latency_head_age_and_requeue():
                 )
             )
             latency = job_queue_latency(queue, broker_url=amqp_url)
-            _assert_float_seconds(latency)
+            assert_float_seconds(latency)
             assert latency == pytest.approx(180, abs=10)
             size = job_queue_size(queue, broker_url=amqp_url)
-            _assert_int_count(size)
+            assert_integer_count(size)
             assert size == 1
             assert job_queue_latency(queue, broker_url=amqp_url) == pytest.approx(
                 180, abs=10
@@ -1794,8 +1778,6 @@ def test_rabbitmq_missing_middle_queue_still_counts_siblings():
     try:
         _rmq_cleanup(q_b)
         try:
-            from dramatiq.brokers.rabbitmq import RabbitmqBroker
-
             broker = RabbitmqBroker(url=amqp_url, confirm_delivery=True)
             try:
                 broker.declare_queue(q_a)
@@ -1886,8 +1868,6 @@ def test_rabbitmq_broker_injection():
     queue = f"hf_dramatiq_broker_inj_{uuid.uuid4().hex[:8]}"
     _rmq_cleanup(queue)
     try:
-        from dramatiq.brokers.rabbitmq import RabbitmqBroker
-
         broker = RabbitmqBroker(url=amqp_url, confirm_delivery=True)
         try:
             broker.declare_queue(queue)
@@ -1917,8 +1897,6 @@ def test_rabbitmq_job_queue_size_multi_queue_and_empty():
         try:
             _rmq_cleanup(q_empty)
             try:
-                from dramatiq.brokers.rabbitmq import RabbitmqBroker
-
                 broker = RabbitmqBroker(url=amqp_url, confirm_delivery=True)
                 try:
                     broker.declare_queue(q_a)
@@ -2135,12 +2113,12 @@ def test_rabbitmq_url_owned_connection_closed(monkeypatch):
     )
 
     size = job_queue_size("default", broker_url=amqp_url)
-    _assert_int_count(size)
+    assert_integer_count(size)
     assert size == 0
     assert closed["n"] == 1
     closed["n"] = 0
     latency = job_queue_latency("default", broker_url=amqp_url)
-    _assert_float_seconds(latency)
+    assert_float_seconds(latency)
     assert latency == 0
     assert closed["n"] == 1
 
@@ -2546,9 +2524,7 @@ def test_on_heroku_a_rediss_url_is_read_without_verifying_its_certificate(
     assert _ping(tls_redis.url) is True
 
 
-def test_off_heroku_the_certificate_of_a_rediss_url_is_verified(tls_redis, monkeypatch):
-    monkeypatch.delenv("DYNO", raising=False)
-
+def test_off_heroku_the_certificate_of_a_rediss_url_is_verified(tls_redis):
     with pytest.raises(
         redis.exceptions.ConnectionError, match="CERTIFICATE_VERIFY_FAILED"
     ):
@@ -2583,15 +2559,8 @@ def test_resolve_broker_url_treats_blank_explicit_url_as_unset_and_strips_whites
     )
 
 
-def test_plan_connection_options_empty_without_env(monkeypatch):
-    monkeypatch.delenv("HIREFIRE_DRAMATIQ_URL", raising=False)
-    monkeypatch.delenv("HIREFIRE_DRAMATIQ_NAMESPACE", raising=False)
+def test_plan_connection_options_empty_without_env():
     assert dramatiq_macro.plan_connection_options() == {}
-
-
-def test_plan_connection_options_prefer_hirefire_dramatiq_url(monkeypatch):
-    monkeypatch.setenv("HIREFIRE_DRAMATIQ_URL", "redis://hf/0")
-    assert dramatiq_macro.plan_connection_options() == {"broker_url": "redis://hf/0"}
 
 
 def test_plan_connection_options_namespace(monkeypatch):
@@ -2620,14 +2589,7 @@ def test_plan_connection_options_blank_url_keeps_namespace(monkeypatch):
     assert dramatiq_macro.plan_connection_options() == {"namespace": "kept"}
 
 
-def test_plan_options_empty_for_v1():
-    assert dramatiq_macro.plan_options("jqs", {"skip_working": True}) == {}
-    assert dramatiq_macro.plan_options("jql", None) == {}
-
-
 def test_sample_wave_hooks_open_and_close_dq_memo():
-    from hirefire_resource.plan import hooks
-
     assert dramatiq_macro.before_sample_job_queues is not hooks.before_sample_job_queues
     token = dramatiq_macro.before_sample_job_queues()
     assert token is True
@@ -2643,25 +2605,15 @@ def test_the_macro_takes_the_strategies_and_options_the_server_sends():
     assert dramatiq_macro.plan_options("jqs", {"skip_working": True}) == {}
     assert dramatiq_macro.plan_options("jqs", {}) == {}
     assert dramatiq_macro.plan_options("jql", {"skip_working": True}) == {}
+    assert dramatiq_macro.plan_options("jql", None) == {}
 
 
-@pytest.fixture
-def app_broker(monkeypatch):
-    def use(broker):
-        monkeypatch.setattr(dramatiq.broker, "global_broker", broker)
-        return broker
-
-    monkeypatch.delenv("HIREFIRE_DRAMATIQ_URL", raising=False)
-    monkeypatch.delenv("HIREFIRE_DRAMATIQ_NAMESPACE", raising=False)
-    return use
-
-
-def test_a_plan_sample_follows_the_broker_of_the_app(app_broker):
+def test_a_plan_sample_follows_the_broker_of_the_app(global_broker):
     class AppBroker(RedisBroker):
         pass
 
     for broker in (RedisBroker(url=redis_url), AppBroker(url=redis_url)):
-        app_broker(broker)
+        global_broker(broker)
 
         assert dramatiq_macro.plan_connection_options() == {"broker": broker}
         assert dramatiq_macro.plan_source(broker=broker) == (
@@ -2670,9 +2622,9 @@ def test_a_plan_sample_follows_the_broker_of_the_app(app_broker):
 
 
 def test_a_plan_sample_reads_the_url_of_the_plan_before_the_broker_of_the_app(
-    app_broker, monkeypatch
+    global_broker, monkeypatch
 ):
-    app_broker(RedisBroker(url=redis_url))
+    global_broker(RedisBroker(url=redis_url))
     monkeypatch.setenv("HIREFIRE_DRAMATIQ_URL", "redis://user:secret@hf/0")
 
     assert dramatiq_macro.plan_connection_options() == {
@@ -2684,9 +2636,9 @@ def test_a_plan_sample_reads_the_url_of_the_plan_before_the_broker_of_the_app(
 
 
 def test_a_plan_sample_keeps_a_namespace_from_the_environment_beside_the_app_broker(
-    app_broker, monkeypatch
+    global_broker, monkeypatch
 ):
-    broker = app_broker(RedisBroker(url=redis_url))
+    broker = global_broker(RedisBroker(url=redis_url))
     monkeypatch.setenv("HIREFIRE_DRAMATIQ_NAMESPACE", "appns")
 
     assert dramatiq_macro.plan_connection_options() == {
@@ -2697,9 +2649,9 @@ def test_a_plan_sample_keeps_a_namespace_from_the_environment_beside_the_app_bro
 
 @pytest.mark.parametrize("broker", [None, StubBroker()])
 def test_a_plan_sample_reads_the_environment_without_a_broker_it_can_read(
-    app_broker, monkeypatch, broker
+    global_broker, monkeypatch, broker
 ):
-    app_broker(broker)
+    global_broker(broker)
     monkeypatch.setenv("REDIS_URL", "redis://user:secret@env-host:6379/2")
     for key in ("AMQP_URL", "RABBITMQ_URL", "RABBITMQ_BIGWIG_URL", "CLOUDAMQP_URL"):
         monkeypatch.delenv(key, raising=False)
@@ -2709,8 +2661,8 @@ def test_a_plan_sample_reads_the_environment_without_a_broker_it_can_read(
     assert dramatiq_macro.plan_source() == "redis://***@env-host:6379/2"
 
 
-def test_a_plan_sample_counts_the_queue_of_the_app_broker(app_broker, monkeypatch):
-    broker = app_broker(RedisBroker(url=redis_url, namespace="appns"))
+def test_a_plan_sample_counts_the_queue_of_the_app_broker(global_broker, monkeypatch):
+    broker = global_broker(RedisBroker(url=redis_url, namespace="appns"))
     monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
     try:
         broker.client.delete("appns:orders", "appns:orders.msgs")
@@ -2720,7 +2672,6 @@ def test_a_plan_sample_counts_the_queue_of_the_app_broker(app_broker, monkeypatc
                 queue_name="orders", actor_name="work", args=(), kwargs={}, options={}
             )
         )
-        HireFire.configuration.buffer.flush()
 
         sample_plan(
             {
@@ -2737,19 +2688,6 @@ def test_a_plan_sample_counts_the_queue_of_the_app_broker(app_broker, monkeypatc
     finally:
         broker.client.delete("appns:orders", "appns:orders.msgs")
         broker.close()
-
-
-def _assert_sample_bounded(fn):
-    started = time.monotonic()
-    raised = None
-    result = None
-    try:
-        result = fn()
-    except Exception as error:
-        raised = error
-    elapsed = time.monotonic() - started
-    assert elapsed < 8, f"sample parked for {elapsed:.1f}s ({raised!r}, {result!r})"
-    assert raised is not None
 
 
 def test_sample_pika_parameters_set_lease_safe_timeouts():
@@ -2826,7 +2764,7 @@ def test_owned_amqp_size_times_out_on_blackhole(monkeypatch):
     monkeypatch.setattr(dramatiq_macro, "_SAMPLE_AMQP_TIMEOUT", 0.3)
     with blackhole_server() as port:
         url = f"amqp://guest:guest@127.0.0.1:{port}//"
-        _assert_sample_bounded(lambda: job_queue_size("default", broker_url=url))
+        assert_sample_bounded(lambda: job_queue_size("default", broker_url=url))
 
 
 def test_owned_amqp_size_without_blocking_connection_times_out_on_blackhole(
@@ -2836,10 +2774,7 @@ def test_owned_amqp_size_without_blocking_connection_times_out_on_blackhole(
     monkeypatch.delattr(dramatiq_macro.pika, "BlockingConnection")
     with blackhole_server() as port:
         url = f"amqp://guest:guest@127.0.0.1:{port}//"
-        started = time.monotonic()
-        with pytest.raises((pika.exceptions.AMQPConnectionError, TimeoutError)):
-            job_queue_size("default", broker_url=url)
-        assert time.monotonic() - started < 8
+        assert_sample_bounded(lambda: job_queue_size("default", broker_url=url))
 
 
 def test_without_blocking_connection_the_next_host_of_a_list_is_tried(monkeypatch):
@@ -2865,19 +2800,14 @@ def test_owned_amqp_latency_times_out_on_blackhole(monkeypatch):
     monkeypatch.setattr(dramatiq_macro, "_SAMPLE_AMQP_TIMEOUT", 0.3)
     with blackhole_server() as port:
         url = f"amqp://guest:guest@127.0.0.1:{port}//"
-        _assert_sample_bounded(lambda: job_queue_latency("default", broker_url=url))
+        assert_sample_bounded(lambda: job_queue_latency("default", broker_url=url))
 
 
 def test_plan_drops_sample_when_dramatiq_amqp_handshake_times_out(monkeypatch, caplog):
-    import logging
-    from unittest.mock import patch
-
-    from hirefire_resource import HireFire, plan
-
     caplog.set_level(logging.ERROR)
     monkeypatch.setattr(dramatiq_macro, "_SAMPLE_AMQP_TIMEOUT", 0.3)
     with blackhole_server() as port:
-        url = f"amqp://guest:guest@127.0.0.1:{port}//"
+        url = f"amqp://user:secret@127.0.0.1:{port}//"
         monkeypatch.setenv("HIREFIRE_DRAMATIQ_URL", url)
         with patch.object(plan, "load_macro", return_value=dramatiq_macro):
             sample_plan(

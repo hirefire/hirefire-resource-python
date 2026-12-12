@@ -5,10 +5,9 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from contextlib import contextmanager
 from types import SimpleNamespace
-
-import pytest
 
 from hirefire_resource.plan import hooks
 
@@ -16,10 +15,50 @@ HIREFIRE_TOKEN = "d2e39e50-82b1-478e-a457-5a53bfa153a1"
 STARTING = "[HireFire] Starting dispatcher."
 
 
-@pytest.fixture
-def set_HIREFIRE_TOKEN(reset_hirefire, monkeypatch):
-    monkeypatch.setenv("HIREFIRE_TOKEN", HIREFIRE_TOKEN)
-    return HIREFIRE_TOKEN
+def wait_until(condition, seconds=3.0, message="condition not met in time"):
+    deadline = time.monotonic() + seconds
+    while True:
+        result = condition()
+        if result:
+            return result
+        assert time.monotonic() < deadline, message
+        time.sleep(0.005)
+
+
+def log_messages(caplog, level=0):
+    return [record.getMessage() for record in caplog.records if record.levelno >= level]
+
+
+def threads_named(name):
+    return [
+        thread
+        for thread in threading.enumerate()
+        if thread.name == name and thread.is_alive()
+    ]
+
+
+def assert_integer_count(value):
+    assert isinstance(value, int) and not isinstance(value, bool), type(value)
+
+
+def assert_float_seconds(value):
+    assert isinstance(value, float), type(value)
+
+
+def assert_sample_bounded(fn, *, allow_zero=False):
+    started = time.monotonic()
+    raised = None
+    result = None
+    try:
+        result = fn()
+    except Exception as error:
+        raised = error
+    elapsed = time.monotonic() - started
+    assert elapsed < 8, f"sample parked for {elapsed:.1f}s ({raised!r}, {result!r})"
+    if allow_zero:
+        assert raised is not None or result in (0, 0.0)
+    else:
+        assert raised is not None
 
 
 def boot_in_a_new_process(configure_logging=""):

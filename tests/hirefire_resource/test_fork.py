@@ -1,5 +1,4 @@
 import http.client
-import logging
 import os
 import signal
 import socket
@@ -16,11 +15,7 @@ from hirefire_resource.client import Client
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.middleware import process_request_queue_time
-from tests.helpers import (  # noqa: F401
-    HIREFIRE_TOKEN,
-    fork_and_report,
-    set_HIREFIRE_TOKEN,
-)
+from tests.helpers import HIREFIRE_TOKEN, fork_and_report, wait_until
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:This process .* is multi-threaded:DeprecationWarning"
@@ -96,14 +91,6 @@ def handoff_threads():
     return [
         thread for thread in threading.enumerate() if thread.name == "hirefire-handoff"
     ]
-
-
-def wait_until(condition, seconds=3):
-    for _ in range(int(seconds / 0.005)):
-        if condition():
-            return
-        time.sleep(0.005)
-    pytest.fail(f"the condition was not met within {seconds} seconds")
 
 
 @pytest.fixture
@@ -247,7 +234,6 @@ def test_after_fork_in_child_starts_when_token_present(monkeypatch, set_HIREFIRE
 
 def test_after_fork_in_child_does_not_import_celery_macro(monkeypatch):
     monkeypatch.setenv("HIREFIRE_TOKEN", "tok")
-    HireFire.reset()
     removed = {}
     keys = [
         k
@@ -303,7 +289,6 @@ def test_after_fork_in_child_logs_start_failure(
     monkeypatch, set_HIREFIRE_TOKEN, caplog
 ):
     monkeypatch.setenv("DYNO", "web.1")
-    caplog.set_level(logging.ERROR)
     with patch.object(Dispatcher, "start", side_effect=RuntimeError("spawn failed")):
         HireFire.after_fork_in_child()
     assert "After-fork restart failed" in caplog.text
@@ -325,7 +310,6 @@ def test_after_fork_in_parent_is_noop_for_a_web_process_that_has_served_a_reques
 
 def test_after_fork_in_parent_logs_stop_failure(monkeypatch, caplog):
     monkeypatch.setenv("DYNO", "web.1")
-    caplog.set_level(logging.ERROR)
     config = HireFire.configuration
     with patch.object(
         config, "stop_dispatcher", side_effect=RuntimeError("stop failed")
@@ -581,7 +565,7 @@ def test_a_reset_after_a_handover_is_not_undone_when_the_child_is_gone(
 
 @needs_waitid
 def test_a_parent_that_started_again_on_its_own_is_left_alone(web_process, children):
-    fork, release = children
+    fork, _ = children
     fork()
     assert not web_process.running()
 
@@ -595,7 +579,7 @@ def test_a_parent_that_started_again_on_its_own_is_left_alone(web_process, child
 def test_a_forked_child_does_not_keep_waiting_for_the_children_its_parent_waited_for(
     web_process, children
 ):
-    fork, release = children
+    fork, _ = children
     fork()
     assert len(handoff_threads()) == 1
 

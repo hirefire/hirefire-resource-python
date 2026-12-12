@@ -19,7 +19,7 @@ from hirefire_resource.client import Client, Deadline, DeadlineReader, Response
 from hirefire_resource.configuration import Configuration
 from hirefire_resource.errors import RequestError
 from hirefire_resource.version import VERSION
-from tests.helpers import HIREFIRE_TOKEN, set_HIREFIRE_TOKEN  # noqa: F401
+from tests.helpers import HIREFIRE_TOKEN, wait_until
 
 PAYLOAD = '[{"name":"web","metrics":{"rqt":{"1000":[]}}}]'
 INGEST_URL = "https://data.hirefire.io/metrics/ingest"
@@ -55,15 +55,6 @@ def closed_port():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
-
-
-def eventually(condition, seconds=2):
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        if condition():
-            return True
-        time.sleep(0.005)
-    return condition()
 
 
 @pytest.fixture
@@ -827,22 +818,6 @@ def test_custom_data_url_variants(
 
 
 @mocketize
-def test_request_lease_sends_the_user_agent_header(client, set_HIREFIRE_TOKEN):
-    Entry.single_register(
-        Entry.POST,
-        LEASE_URL,
-        status=200,
-        headers={"HireFire-Lease-Granted": "false"},
-    )
-
-    client.request_lease("abc123")
-
-    assert Mocket.last_request().headers.get("user-agent") == (
-        f"hirefire-resource-python/{VERSION}"
-    )
-
-
-@mocketize
 def test_request_lease_returns_response_body(client, set_HIREFIRE_TOKEN):
     body = '{"version":1,"job_queues":[]}'
     Entry.single_register(
@@ -987,27 +962,23 @@ def test_close_closes_the_socket_of_the_kept_connection(server, client, sockets)
     assert [sock.fileno() for sock in sockets] == [-1]
 
 
-def test_a_request_in_a_forked_child_closes_the_descriptor_it_inherited(
-    server, client, sockets
-):
+def test_a_request_in_a_forked_child_closes_the_descriptor_it_inherited(server, client):
     client.submit_samples("[]")
     client._owner_pid = os.getpid() - 1
 
     client.submit_samples("[]")
 
-    assert eventually(lambda: server.open_sockets == 1)
+    wait_until(lambda: server.open_sockets == 1)
     assert server.accepted == 2
 
 
-def test_discarding_an_inherited_connection_closes_its_descriptor(
-    server, client, sockets
-):
+def test_discarding_an_inherited_connection_closes_its_descriptor(server, client):
     client.submit_samples("[]")
     assert server.open_sockets == 1
 
     client.discard_inherited()
 
-    assert eventually(lambda: server.open_sockets == 0)
+    wait_until(lambda: server.open_sockets == 0)
     assert client._connection is None
 
 

@@ -22,9 +22,10 @@ from hirefire_resource.macro.celery import (
     async_job_queue_working,
     job_queue_working,
 )
+from tests.helpers import threads_named, wait_until
 
 _WAIT_S = 5.0
-_POLL_S = 0.005
+_HELD_THREAD = "hirefire-celery-held-tasks"
 
 
 def _task(queue, **extra):
@@ -126,29 +127,22 @@ class LateReplies:
     reserved = active
 
 
-def _held_threads():
-    return [
-        thread
-        for thread in threading.enumerate()
-        if thread.name == "hirefire-celery-held-tasks"
-    ]
+def _when_ready(call):
+    def ready():
+        try:
+            return (call(),)
+        except SampleIncompleteError:
+            return None
 
-
-def _wait_until(condition):
-    deadline = time.monotonic() + _WAIT_S
-    while not condition():
-        assert time.monotonic() < deadline, "condition not met in time"
-        time.sleep(_POLL_S)
+    return wait_until(ready, seconds=_WAIT_S, message="no counts in time")[0]
 
 
 def _count_when_ready(app, url, queues):
-    deadline = time.monotonic() + _WAIT_S
-    while True:
-        try:
-            return _held_task_count(app, url, queues)
-        except SampleIncompleteError:
-            assert time.monotonic() < deadline, "no counts in time"
-            time.sleep(_POLL_S)
+    return _when_ready(lambda: _held_task_count(app, url, queues))
+
+
+def _working_when_ready(*queues, **options):
+    return _when_ready(lambda: job_queue_working(*queues, **options))
 
 
 @pytest.fixture(autouse=True)
@@ -156,9 +150,9 @@ def fast_refresh(monkeypatch):
     monkeypatch.setattr(celery_macro, "_HELD_TASKS_REFRESH_INTERVAL", 0.01)
     yield
     celery_macro.reinit_after_fork()
-    for thread in _held_threads():
+    for thread in threads_named(_HELD_THREAD):
         thread.join(_WAIT_S)
-    assert _held_threads() == []
+    assert threads_named(_HELD_THREAD) == []
 
 
 def test_counts_active_and_reserved_tasks_by_queue():
@@ -447,13 +441,13 @@ def test_a_successful_pass_clears_the_error():
 def test_the_first_call_starts_the_thread_and_has_no_count_yet():
     inspect = FakeInspect(reserved={"worker-1": [_task("celery")]})
     app = FakeApp(FakeControl(inspect))
-    assert _held_threads() == []
+    assert threads_named(_HELD_THREAD) == []
 
     with pytest.raises(SampleNotReadyError):
         _held_task_count(app, None, {"celery"})
 
-    assert len(_held_threads()) == 1
-    assert _held_threads()[0].daemon
+    assert len(threads_named(_HELD_THREAD)) == 1
+    assert threads_named(_HELD_THREAD)[0].daemon
     assert _count_when_ready(app, None, {"celery"}) == 1
 
 
@@ -466,7 +460,7 @@ def _first_count_lines(caplog):
 
 
 def test_the_wait_for_the_first_count_logs_one_info_line(caplog):
-    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="hirefire_resource")
     gate = threading.Event()
     inspect = FakeInspect(reserved={"worker-1": [_task("celery")]})
     app = FakeApp(FakeControl(inspect, gate=gate))
@@ -489,12 +483,11 @@ def test_the_wait_for_the_first_count_logs_one_info_line(caplog):
 
 
 def test_a_restarted_thread_logs_the_wait_again(caplog, monkeypatch):
-    caplog.set_level(logging.INFO)
     monkeypatch.setattr(celery_macro, "_HELD_TASKS_IDLE_TIMEOUT", 0.1)
     app = FakeApp()
 
     _count_when_ready(app, None, {"celery"})
-    (thread,) = _held_threads()
+    (thread,) = threads_named(_HELD_THREAD)
     thread.join(_WAIT_S)
     assert len(_first_count_lines(caplog)) == 1
 
@@ -508,11 +501,11 @@ def test_one_thread_per_caller_app():
     for _ in range(3):
         _count_when_ready(first, None, {"celery"})
     assert list(celery_macro._held_tasks) == [id(first)]
-    assert len(_held_threads()) == 1
+    assert len(threads_named(_HELD_THREAD)) == 1
 
     _count_when_ready(second, None, {"celery"})
     assert list(celery_macro._held_tasks) == [id(first), id(second)]
-    assert len(_held_threads()) == 2
+    assert len(threads_named(_HELD_THREAD)) == 2
 
 
 def test_one_thread_per_broker_url_for_owned_apps():
@@ -527,7 +520,7 @@ def test_one_thread_per_broker_url_for_owned_apps():
 
     _count_when_ready(other, "redis://broker/1", {"celery"})
     assert list(celery_macro._held_tasks) == ["redis://broker/0", "redis://broker/1"]
-    assert len(_held_threads()) == 2
+    assert len(threads_named(_HELD_THREAD)) == 2
 
 
 def test_the_next_pass_starts_one_interval_after_the_last_one_started(monkeypatch):
@@ -535,7 +528,7 @@ def test_the_next_pass_starts_one_interval_after_the_last_one_started(monkeypatc
     app = FakeApp()
 
     _count_when_ready(app, None, {"celery"})
-    _wait_until(lambda: len(app.control.started_at) >= 3)
+    wait_until(lambda: len(app.control.started_at) >= 3, seconds=_WAIT_S)
 
     first, second, third = app.control.started_at[:3]
     assert second - first >= 0.19
@@ -547,7 +540,7 @@ def test_the_thread_stops_when_no_call_has_asked_for_the_idle_timeout(monkeypatc
     app = FakeApp()
 
     _count_when_ready(app, None, {"celery"})
-    (thread,) = _held_threads()
+    (thread,) = threads_named(_HELD_THREAD)
     thread.join(_WAIT_S)
 
     assert not thread.is_alive()
@@ -555,8 +548,8 @@ def test_the_thread_stops_when_no_call_has_asked_for_the_idle_timeout(monkeypatc
 
     with pytest.raises(SampleIncompleteError):
         _held_task_count(app, None, {"celery"})
-    assert len(_held_threads()) == 1
-    assert _held_threads()[0] is not thread
+    assert len(threads_named(_HELD_THREAD)) == 1
+    assert threads_named(_HELD_THREAD)[0] is not thread
 
 
 def test_a_call_within_the_idle_timeout_keeps_the_thread(monkeypatch):
@@ -564,14 +557,14 @@ def test_a_call_within_the_idle_timeout_keeps_the_thread(monkeypatch):
     app = FakeApp()
 
     _count_when_ready(app, None, {"celery"})
-    (thread,) = _held_threads()
+    (thread,) = threads_named(_HELD_THREAD)
     deadline = time.monotonic() + 0.6
     while time.monotonic() < deadline:
         _held_task_count(app, None, {"celery"})
         time.sleep(0.02)
 
     assert thread.is_alive()
-    assert _held_threads() == [thread]
+    assert threads_named(_HELD_THREAD) == [thread]
 
 
 def test_a_dead_thread_is_replaced():
@@ -591,7 +584,7 @@ def test_a_dead_thread_is_replaced():
 def test_reinit_after_fork_clears_the_counts_and_replaces_the_lock():
     app = FakeApp()
     _count_when_ready(app, None, {"celery"})
-    (thread,) = _held_threads()
+    (thread,) = threads_named(_HELD_THREAD)
     inherited_lock = celery_macro._held_tasks_lock
 
     with inherited_lock:
@@ -608,7 +601,7 @@ def test_reinit_after_fork_clears_the_counts_and_replaces_the_lock():
 def test_the_plan_fork_hook_clears_the_counts():
     app = FakeApp()
     _count_when_ready(app, None, {"celery"})
-    (thread,) = _held_threads()
+    (thread,) = threads_named(_HELD_THREAD)
 
     plan.reinit_macros_after_fork(HireFire.configuration.logger)
 
@@ -728,16 +721,6 @@ def test_a_pass_ends_each_inspect_call_that_replies_never_stop_reaching(monkeypa
     assert clock.now == pytest.approx(104.2)
 
 
-def _working_when_ready(*queues, **options):
-    deadline = time.monotonic() + _WAIT_S
-    while True:
-        try:
-            return job_queue_working(*queues, **options)
-        except SampleIncompleteError:
-            assert time.monotonic() < deadline, "no counts in time"
-            time.sleep(_POLL_S)
-
-
 def _holding_app():
     return FakeApp(
         FakeControl(
@@ -764,21 +747,21 @@ def test_job_queue_working_returns_the_stored_held_task_count():
     assert job_queue_working("celery", celery_app=app) == _held_task_count(
         app, None, {"celery"}
     )
-    assert len(_held_threads()) == 1
+    assert len(threads_named(_HELD_THREAD)) == 1
 
 
 def test_job_queue_working_requires_queue_names():
     with pytest.raises(MissingQueueError):
         job_queue_working(celery_app=FakeApp())
 
-    assert _held_threads() == []
+    assert threads_named(_HELD_THREAD) == []
 
 
 def test_job_queue_working_rejects_a_celery_app_with_a_broker_url():
     with pytest.raises(ValueError, match="Cannot specify both"):
         job_queue_working("celery", celery_app=FakeApp(), broker_url="redis://broker/0")
 
-    assert _held_threads() == []
+    assert threads_named(_HELD_THREAD) == []
 
 
 @pytest.mark.asyncio

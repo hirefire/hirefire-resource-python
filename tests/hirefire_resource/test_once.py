@@ -5,6 +5,7 @@ import pytest
 
 from hirefire_resource import HireFire
 from hirefire_resource.once import Once
+from tests.helpers import log_messages
 
 
 @pytest.fixture
@@ -12,15 +13,11 @@ def once():
     return Once(HireFire.configuration)
 
 
-def lines(caplog):
-    return [record.getMessage() for record in caplog.records]
-
-
 def test_a_line_is_logged_the_first_time_and_not_again(once, caplog):
     for _ in range(3):
         once.log("warning", "cpu_unresolved", lambda: "no identity")
 
-    assert lines(caplog) == ["no identity"]
+    assert log_messages(caplog) == ["no identity"]
     assert caplog.records[0].levelno == logging.WARNING
 
 
@@ -39,7 +36,7 @@ def test_each_key_of_a_kind_and_each_kind_gets_its_own_line(once, caplog):
     once.log("error", "unknown_adapter", lambda: "fourth", key=("worker", "rq"))
     once.log("error", "unknown_adapter", lambda: "fifth", key="worker")
 
-    assert lines(caplog) == ["first", "second", "third", "fourth"]
+    assert log_messages(caplog) == ["first", "second", "third", "fourth"]
 
 
 def test_the_line_is_logged_at_the_level_given(once, caplog):
@@ -57,12 +54,12 @@ def test_a_kind_remembers_its_last_256_keys(once, caplog):
     for index in range(1, Once.LIMIT + 1):
         once.log("warning", "queue", lambda: "line", key=index)
     once.log("warning", "queue", lambda: "line", key=1)
-    assert len(lines(caplog)) == Once.LIMIT
+    assert len(log_messages(caplog)) == Once.LIMIT
 
     once.log("warning", "queue", lambda: "line", key=Once.LIMIT + 1)
     once.log("warning", "queue", lambda: "line", key=2)
     once.log("warning", "queue", lambda: "line", key=1)
-    assert len(lines(caplog)) == Once.LIMIT + 2
+    assert len(log_messages(caplog)) == Once.LIMIT + 2
 
 
 def test_threads_that_arrive_together_log_one_line(once, caplog):
@@ -79,7 +76,7 @@ def test_threads_that_arrive_together_log_one_line(once, caplog):
     for thread in threads:
         thread.join()
 
-    assert lines(caplog) == ["together"]
+    assert log_messages(caplog) == ["together"]
 
 
 def test_the_logger_in_use_when_the_line_is_due_receives_it(once, caplog):
@@ -93,7 +90,7 @@ def test_the_logger_in_use_when_the_line_is_due_receives_it(once, caplog):
 
     once.log("warning", "swapped", lambda: "to the new logger")
 
-    assert lines(caplog) == []
+    assert log_messages(caplog) == []
     assert received == ["to the new logger"]
 
 
@@ -115,4 +112,4 @@ def test_a_lock_that_was_held_at_a_fork_is_replaced_in_the_child(once, caplog):
     once.log("warning", "before", lambda: "before")
     once.log("warning", "after", lambda: "after")
 
-    assert lines(caplog) == ["before", "after"]
+    assert log_messages(caplog) == ["before", "after"]

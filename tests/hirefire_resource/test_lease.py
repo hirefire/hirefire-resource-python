@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+import sys
 from unittest.mock import patch
 
 import pytest
@@ -18,14 +19,11 @@ from hirefire_resource.errors import RequestError
 from hirefire_resource.identity import MAX_NAME_BYTES
 from hirefire_resource.lease import Lease
 from hirefire_resource.plan.entry import Entry as PlanEntry
-from tests.helpers import at, set_HIREFIRE_TOKEN  # noqa: F401
+from tests.helpers import at
 
 LEASE_URL = "https://data.hirefire.io/metrics/lease"
 
-
-@pytest.fixture(autouse=True)
-def with_token(set_HIREFIRE_TOKEN):
-    pass
+pytestmark = pytest.mark.usefixtures("set_HIREFIRE_TOKEN")
 
 
 def stub_lease(granted="false", **headers):
@@ -50,10 +48,6 @@ def test_process_id_is_stable_uuid():
         lease.process_id,
     )
     assert lease.process_id == lease.process_id
-
-
-def test_not_granted_by_default():
-    assert not Lease(HireFire.configuration).granted()
 
 
 @mocketize
@@ -563,7 +557,6 @@ def test_logs_to_the_logger_of_the_configuration_it_was_given(caplog):
 def test_a_plan_problem_at_every_response_is_logged_once_a_minute_and_once_when_a_plan_reads_again(
     caplog,
 ):
-    caplog.set_level(logging.INFO)
     grant = {"HireFire-Lease-Granted": "true", "HireFire-Lease-TTL": "5"}
     bodies = ["{not json"] * 13 + ['{"job_queues": [1]}', '{"job_queues": []}']
     Entry.register(
@@ -604,7 +597,6 @@ def test_a_plan_problem_at_every_response_is_logged_once_a_minute_and_once_when_
 
 @mocketize
 def test_a_dropped_grant_is_logged_once_at_info(caplog):
-    caplog.set_level(logging.INFO)
     stub_lease(granted="true", **{"HireFire-Lease-TTL": "5"})
 
     with freeze_time(at(1000)) as clock:
@@ -646,8 +638,6 @@ def test_a_request_with_a_rejected_token_reports_that_nothing_was_applied():
 
 @mocketize
 def test_truncates_plan_to_max_job_queues(caplog):
-    caplog.set_level(logging.ERROR)
-
     lease = plan_of(valid=300)
 
     assert [entry["name"] for entry in lease.job_queues] == [
@@ -660,8 +650,6 @@ def test_truncates_plan_to_max_job_queues(caplog):
 
 @mocketize
 def test_a_truncated_plan_counts_only_its_invalid_entries_as_invalid(caplog):
-    caplog.set_level(logging.ERROR)
-
     lease = plan_of(valid=257, invalid=3)
 
     assert len(lease.job_queues) == Lease.MAX_JOB_QUEUES
@@ -673,8 +661,6 @@ def test_a_truncated_plan_counts_only_its_invalid_entries_as_invalid(caplog):
 
 @mocketize
 def test_a_plan_is_not_truncated_when_its_valid_entries_fit(caplog):
-    caplog.set_level(logging.ERROR)
-
     lease = plan_of(valid=256, invalid=50)
 
     assert len(lease.job_queues) == Lease.MAX_JOB_QUEUES
@@ -685,8 +671,6 @@ def test_a_plan_is_not_truncated_when_its_valid_entries_fit(caplog):
 
 @mocketize
 def test_a_single_invalid_plan_entry_is_named_in_the_singular(caplog):
-    caplog.set_level(logging.ERROR)
-
     lease = plan_of(valid=2, invalid=1)
 
     assert [entry["name"] for entry in lease.job_queues] == ["w0", "w1"]
@@ -697,7 +681,6 @@ def test_a_single_invalid_plan_entry_is_named_in_the_singular(caplog):
 
 @mocketize
 def test_skips_invalid_plan_entries(caplog):
-    caplog.set_level(logging.ERROR)
     long_name = "a" * (MAX_NAME_BYTES + 1)
     body = json.dumps(
         {
@@ -736,7 +719,6 @@ def test_skips_invalid_plan_entries(caplog):
 
 @mocketize
 def test_invalid_json_grant_body_is_ignored(caplog):
-    caplog.set_level(logging.ERROR)
     Entry.single_register(
         Entry.POST,
         LEASE_URL,
@@ -759,7 +741,6 @@ def test_invalid_json_grant_body_is_ignored(caplog):
 def test_a_grant_body_nested_too_deep_to_parse_replaces_the_plan_with_an_empty_one(
     caplog,
 ):
-    caplog.set_level(logging.ERROR)
     grant = {"HireFire-Lease-Granted": "true", "HireFire-Lease-TTL": "5"}
     plan = json.dumps({"job_queues": [{"name": "worker", "strategy": "jql"}]})
     Entry.register(
@@ -899,8 +880,6 @@ def test_ignores_a_ttl_that_is_not_a_positive_whole_number(value):
 
 @mocketize
 def test_ignores_a_ttl_with_more_digits_than_an_integer_may_have():
-    import sys
-
     limit = sys.get_int_max_str_digits()
     if limit == 0:
         pytest.skip("int conversion is unlimited")

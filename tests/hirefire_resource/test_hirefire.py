@@ -7,7 +7,7 @@ import pytest
 from hirefire_resource import HireFire, host
 from hirefire_resource.configuration import Configuration
 from hirefire_resource.dispatcher import Dispatcher
-from tests.helpers import fake_macro, set_HIREFIRE_TOKEN  # noqa: F401
+from tests.helpers import fake_macro
 
 
 def test_default_configuration():
@@ -107,7 +107,6 @@ def test_reset_clears_handoff_watch_and_ignores_stale_watch_thread():
 def test_reset_logs_macro_release_error_without_allocating_a_new_configuration(
     load_macros, caplog
 ):
-    caplog.set_level(logging.ERROR)
     _ = HireFire.configuration
 
     def broken_release():

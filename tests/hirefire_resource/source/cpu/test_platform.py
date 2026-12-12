@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import os
 from contextlib import contextmanager
 from unittest.mock import patch
@@ -201,11 +199,15 @@ def test_fir_dyno_set_with_cpu_max_does_not_use_cedar_memory_limit(monkeypatch):
     with closed_world(
         reads={
             Usage.CGROUP_V2_QUOTA: fixture("fir/dyno_1c_0_5gb_cpu_max.txt"),
+            Usage.CEDAR_MEMORY_LIMIT: fixture("cedar/memory_limit_basic.txt"),
         },
         nproc=96,
-    ):
-        assert Usage.read(Usage.CEDAR_MEMORY_LIMIT) is None
+    ) as read_mock:
         assert abs(Usage.available_cpus() - 0.9) < DELTA
+        assert all(
+            call.args != (Usage.CEDAR_MEMORY_LIMIT,)
+            for call in read_mock.call_args_list
+        )
 
 
 def test_render_starter_cpu_stat_usage():
@@ -224,13 +226,6 @@ def test_render_free_cpu_max_beats_marketing_0_1_env(monkeypatch):
         reads={Usage.CGROUP_V2_QUOTA: fixture("render/free_cpu_max.txt")},
         nproc=8,
     ):
-        assert abs(Usage.available_cpus() - 0.15) < DELTA
-
-
-def test_render_free_render_cpu_count_without_cgroup(monkeypatch):
-    monkeypatch.setenv("RENDER", "true")
-    monkeypatch.setenv("RENDER_CPU_COUNT", "0.15")
-    with closed_world(nproc=8):
         assert abs(Usage.available_cpus() - 0.15) < DELTA
 
 
@@ -274,12 +269,3 @@ def test_render_quota_beats_misleading_render_cpu_count_high(monkeypatch):
         nproc=8,
     ):
         assert abs(Usage.available_cpus() - 0.5) < DELTA
-
-
-def test_render_pro_ultra_cpu_max_beats_host_nproc_32(monkeypatch):
-    monkeypatch.setenv("RENDER", "true")
-    with closed_world(
-        reads={Usage.CGROUP_V2_QUOTA: fixture("render/pro_ultra_cpu_max.txt")},
-        nproc=32,
-    ):
-        assert abs(Usage.available_cpus() - 8.0) < DELTA

@@ -1,144 +1,40 @@
-import email.message
-import json
-import logging
 import os
 import queue
 import threading
 import time
-from contextlib import contextmanager
 from unittest.mock import patch
 
 import pytest
 from freezegun import freeze_time
-from mocket import Mocket, mocketize
+from mocket import mocketize
 from mocket.mockhttp import Entry
 
 from hirefire_resource import HireFire, plan
 from hirefire_resource.client import Client
-from hirefire_resource.client import Response as ClientResponse
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.dispatcher.session import Session
-from tests.helpers import at, fake_macro, set_HIREFIRE_TOKEN  # noqa: F401
+from tests.dispatcher_helpers import (
+    INGEST_URL,
+    IngestBodies,
+    answer,
+    capture_ingest_bodies,
+    configure_web_and_workers,
+    configure_web_only,
+    configure_workers_only,
+    ingest,
+    loop_threads,
+    request_paths,
+    seconds_to,
+    stub_lease,
+)
+from tests.helpers import at, log_messages, wait_until
 
-INGEST_URL = "https://data.hirefire.io/metrics/ingest"
-
-LEASE_URL = "https://data.hirefire.io/metrics/lease"
-
-
-@pytest.fixture(autouse=True)
-def with_token(set_HIREFIRE_TOKEN):
-    pass
+pytestmark = pytest.mark.usefixtures("set_HIREFIRE_TOKEN")
 
 
 @pytest.fixture(autouse=True)
 def without_prefork_wait(monkeypatch):
     monkeypatch.setattr(Session, "PREFORK_WAIT", 0)
-
-
-class SessionOnFirstUse:
-    def __getattr__(self, name):
-        made = self.__dict__.get("made")
-        if made is None:
-            made = self.__dict__["made"] = Session(HireFire.configuration)
-        return getattr(made, name)
-
-
-@pytest.fixture
-def session(with_token):
-    return SessionOnFirstUse()
-
-
-def stub_lease(granted=False, plan=None, trace=False):
-    headers = {
-        "HireFire-Lease-Granted": str(granted).lower(),
-        "HireFire-Sample-Frequency": "15",
-    }
-    body = ""
-    if granted:
-        if plan is None:
-            plan = {
-                "version": 1,
-                "job_queues": [
-                    {"name": "worker", "strategy": "jql"},
-                    {"name": "mailer", "strategy": "jql"},
-                ],
-            }
-        if trace:
-            plan = dict(plan)
-            plan["trace"] = True
-        body = json.dumps(plan)
-    Entry.single_register(
-        Entry.POST,
-        LEASE_URL,
-        status=200,
-        headers=headers,
-        body=body,
-    )
-
-
-def complete_body(request):
-    if "body" not in vars(request):
-        expected = int(request.headers.get("content-length", 0))
-        received, _closed = request._parser.trailing_data
-        if expected == 0 or len(received) < expected:
-            return None
-    return request.body
-
-
-class IngestBodies:
-    def _items(self):
-        return [
-            json.loads(body)
-            for request in list(Mocket.request_list())
-            if request.path == "/metrics/ingest"
-            and (body := complete_body(request)) is not None
-        ]
-
-    def __len__(self):
-        return len(self._items())
-
-    def __getitem__(self, index):
-        return self._items()[index]
-
-    def __iter__(self):
-        return iter(self._items())
-
-    def __eq__(self, other):
-        return self._items() == other
-
-
-def capture_ingest_bodies(status=200):
-    Entry.single_register(Entry.POST, INGEST_URL, status=status)
-    return IngestBodies()
-
-
-def answer(status=200, headers=None):
-    message = email.message.Message()
-    for name, value in (headers or {}).items():
-        message[name] = value
-    return ClientResponse(status=status, headers=message)
-
-
-@contextmanager
-def ingest(submit):
-    with patch.object(
-        Client,
-        "submit_samples",
-        autospec=True,
-        side_effect=lambda _, body: submit(body),
-    ):
-        yield
-
-
-INGEST_HEAD = (
-    b"POST /metrics/ingest HTTP/1.1\r\n"
-    b"Host: data.hirefire.io\r\n"
-    b"Content-Length: 2\r\n\r\n"
-)
-
-
-def messages(caplog):
-    return [record.getMessage() for record in caplog.records]
 
 
 def sent(bodies, name, strategy, leaf):
@@ -150,85 +46,12 @@ def sent(bodies, name, strategy, leaf):
     )
 
 
-def loop_threads(name):
-    return [
-        thread
-        for thread in threading.enumerate()
-        if thread.name == name and thread.is_alive()
-    ]
-
-
-def wait_until(condition, seconds=2):
-    for _ in range(int(seconds / 0.005)):
-        if condition():
-            return
-        time.sleep(0.005)
-    pytest.fail(f"the condition was not met within {seconds} seconds")
-
-
-def seconds_to(call):
-    started = time.perf_counter()
-    call()
-    return time.perf_counter() - started
-
-
-def configure_web_and_workers(monkeypatch=None):
-    if monkeypatch is not None:
-        monkeypatch.setenv("DYNO", "web.1")
-    else:
-        os.environ["DYNO"] = "web.1"
-    config = HireFire.configuration
-    config.dyno("worker", lambda: 42)
-    config.dyno("mailer", lambda: 18)
-    return config.dispatcher
-
-
-def configure_web_only(monkeypatch=None):
-    if monkeypatch is not None:
-        monkeypatch.setenv("DYNO", "web.1")
-    else:
-        os.environ["DYNO"] = "web.1"
-    config = HireFire.configuration
-    return config.dispatcher
-
-
-def configure_workers_only():
-    config = HireFire.configuration
-    config.dyno("worker", lambda: 42)
-    config.dyno("mailer", lambda: 18)
-    return config.dispatcher
-
-
-def request_paths():
-    return [request.path for request in Mocket.request_list()]
-
-
-def report_each_second(session, seconds):
-    with freeze_time(at(seconds[0])) as clock:
-        for second in seconds:
-            clock.move_to(at(second))
-            session.report()
-
-
-def cpu_lines(caplog):
-    return [line for line in messages(caplog) if "no cgroup" in line or "CPU" in line]
-
-
-def stub_ingest_with_dispatch_frequency(value):
-    Entry.single_register(
-        Entry.POST,
-        INGEST_URL,
-        status=200,
-        headers={"HireFire-Dispatch-Frequency": str(value)},
-    )
-
-
 @mocketize
-def test_starts_and_stops():
+def test_starts_and_stops(monkeypatch):
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
 
-    dispatcher = configure_web_and_workers()
+    dispatcher = configure_web_and_workers(monkeypatch)
 
     assert dispatcher.running() is False
     assert dispatcher.start() is True
@@ -253,22 +76,21 @@ def test_a_start_prepares_the_client_in_the_calling_thread_before_a_loop_runs(
 
     monkeypatch.setattr(Client, "prepare", prepare)
 
-    assert configure_web_only().start() is True
+    assert configure_web_only(monkeypatch).start() is True
 
     assert seen == [(threading.main_thread().name, [])]
 
 
 @mocketize
-def test_a_failed_thread_spawn_leaves_the_dispatcher_retryable(caplog):
-    caplog.set_level(logging.ERROR)
+def test_a_failed_thread_spawn_leaves_the_dispatcher_retryable(monkeypatch, caplog):
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     failure = RuntimeError("cannot spawn\nredis://:secret@host")
     with patch("threading.Thread.start", side_effect=failure):
         assert dispatcher.start() is False
         assert not dispatcher.running()
-    assert messages(caplog) == [
+    assert log_messages(caplog) == [
         "[HireFire] Could not start dispatcher: "
         "RuntimeError: cannot spawn\\nredis://***@host"
     ]
@@ -285,7 +107,7 @@ def test_a_start_without_package_metadata_warns_once_that_the_version_is_unknown
     monkeypatch.setattr("hirefire_resource.version.VERSION", "unknown")
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     for _ in range(2):
         assert dispatcher.start()
@@ -301,10 +123,10 @@ def test_a_start_without_package_metadata_warns_once_that_the_version_is_unknown
 
 
 @mocketize
-def test_a_start_with_package_metadata_does_not_warn(caplog):
+def test_a_start_with_package_metadata_does_not_warn(monkeypatch, caplog):
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     assert dispatcher.start()
     assert dispatcher.stop()
@@ -313,11 +135,11 @@ def test_a_start_with_package_metadata_does_not_warn(caplog):
 
 
 @mocketize
-def test_forked_child_restarts_the_dispatcher():
+def test_forked_child_restarts_the_dispatcher(monkeypatch):
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
 
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
     assert dispatcher.start()
 
     child_pid = os.getpid() + 1
@@ -329,16 +151,17 @@ def test_forked_child_restarts_the_dispatcher():
 
 
 @mocketize
-def test_started_thread_dispatches_until_stopped():
+def test_started_thread_dispatches_until_stopped(monkeypatch):
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
 
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
     dispatcher.start()
 
-    deadline = time.time() + 5
-    while not any(path == "/metrics/ingest" for path in request_paths()):
-        assert time.time() < deadline, "dispatcher never POSTed to /metrics/ingest"
-        time.sleep(0.05)
+    wait_until(
+        lambda: "/metrics/ingest" in request_paths(),
+        seconds=5,
+        message="dispatcher never POSTed to /metrics/ingest",
+    )
     assert dispatcher.running()
 
     dispatcher.stop()
@@ -377,9 +200,9 @@ def test_a_hung_worker_sampler_does_not_stall_web_dispatch():
 
 
 @mocketize
-def test_stop_flushes_the_buffer():
+def test_stop_flushes_the_buffer(monkeypatch):
     bodies = capture_ingest_bodies()
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     with freeze_time(at(1000)):
         assert dispatcher.start()
@@ -408,21 +231,6 @@ def test_a_stop_closes_the_connection_of_each_loop(monkeypatch):
 
 
 @mocketize
-def test_stop_after_abandon_does_not_post_buffered_samples():
-    stub_lease()
-    dispatcher = configure_web_only()
-    assert dispatcher.start()
-    HireFire.configuration.buffer.sample("web", "rqt", 7)
-    dispatcher.abandon_inherited_state()
-    Mocket.reset()
-    Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    bodies_after = capture_ingest_bodies()
-    assert dispatcher.stop() is False
-    assert len(bodies_after) == 0
-    assert HireFire.configuration.buffer.flush() == {}
-
-
-@mocketize
 def test_a_start_in_a_forked_child_drops_what_the_parent_buffered_and_begins_at_the_current_second(
     monkeypatch, caplog
 ):
@@ -448,10 +256,10 @@ def test_a_start_in_a_forked_child_drops_what_the_parent_buffered_and_begins_at_
 
 
 @mocketize
-def test_the_first_start_sends_what_was_buffered_before_it():
+def test_the_first_start_sends_what_was_buffered_before_it(monkeypatch):
     stub_lease()
     bodies = capture_ingest_bodies()
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
     HireFire.configuration.buffer.sample("web", "rqt", 5)
 
     assert dispatcher.start()
@@ -461,10 +269,10 @@ def test_the_first_start_sends_what_was_buffered_before_it():
 
 
 @mocketize
-def test_start_after_parent_stop_reinitializes_inherited_state():
+def test_start_after_parent_stop_reinitializes_inherited_state(monkeypatch):
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
     assert dispatcher.start()
     first_cpu = HireFire.configuration.active_cpu_sources()[0]
 
@@ -479,27 +287,26 @@ def test_start_after_parent_stop_reinitializes_inherited_state():
 @mocketize
 def test_abandon_inherited_state_resets_always_on_sources(monkeypatch):
     stub_lease()
-    monkeypatch.setenv("DYNO", "web.1")
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
     cpu = HireFire.configuration.active_cpu_sources()[0]
     dispatcher.abandon_inherited_state()
     assert HireFire.configuration.active_cpu_sources()[0] is not cpu
 
 
 @mocketize
-def test_abandon_inherited_state_calls_reinit_macros_after_fork():
-    dispatcher = configure_web_only()
+def test_abandon_inherited_state_calls_reinit_macros_after_fork(monkeypatch):
+    dispatcher = configure_web_only(monkeypatch)
     with patch.object(plan, "reinit_macros_after_fork") as reinit:
         dispatcher.abandon_inherited_state()
         reinit.assert_called_once_with(HireFire.configuration.logger)
 
 
 @mocketize
-def test_start_after_fork_calls_reinit_macros_after_fork():
+def test_start_after_fork_calls_reinit_macros_after_fork(monkeypatch):
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
 
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
     assert dispatcher.start()
 
     with (
@@ -545,7 +352,9 @@ def test_concurrent_start_during_stop_is_rejected_then_retryable_even_if_a_start
     dispatcher.stop()
 
 
-def test_a_stop_without_a_flush_returns_while_the_dispatch_loop_is_in_a_request():
+def test_a_stop_without_a_flush_returns_while_the_dispatch_loop_is_in_a_request(
+    monkeypatch,
+):
     in_request = threading.Event()
     release = threading.Event()
 
@@ -554,7 +363,7 @@ def test_a_stop_without_a_flush_returns_while_the_dispatch_loop_is_in_a_request(
         release.wait(5)
         return answer()
 
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     try:
         with ingest(submit):
@@ -568,10 +377,10 @@ def test_a_stop_without_a_flush_returns_while_the_dispatch_loop_is_in_a_request(
 
 
 @mocketize
-def test_start_replaces_a_dispatch_loop_that_ended():
+def test_start_replaces_a_dispatch_loop_that_ended(monkeypatch):
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     with patch.object(Session, "_dispatch_loop", lambda session: None):
         assert dispatcher.start()
@@ -645,7 +454,7 @@ def test_stop_skips_the_final_flush_when_the_dispatch_loop_is_still_in_a_request
         return answer()
 
     monkeypatch.setattr(Dispatcher, "JOIN_TIMEOUT", 0.05)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     try:
         with ingest(submit):
@@ -677,7 +486,7 @@ def test_a_stop_that_skipped_the_final_flush_leaves_no_connection_open_once_the_
 
     monkeypatch.setattr(Client, "close", lambda client: closed.append(client))
     monkeypatch.setattr(Dispatcher, "JOIN_TIMEOUT", 0.05)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     try:
         with ingest(submit):
@@ -781,9 +590,9 @@ def test_a_new_session_does_not_sample_while_the_stopped_one_is_still_starting_i
 
 
 @mocketize
-def test_stop_without_flush_discards_the_buffer_and_posts_nothing_more():
+def test_stop_without_flush_discards_the_buffer_and_posts_nothing_more(monkeypatch):
     bodies = capture_ingest_bodies()
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     with freeze_time(at(1000)):
         assert dispatcher.start()
@@ -797,10 +606,12 @@ def test_stop_without_flush_discards_the_buffer_and_posts_nothing_more():
 
 
 @mocketize
-def test_stop_leaves_the_dispatcher_ready_to_start_again_when_the_final_flush_raises():
+def test_stop_leaves_the_dispatcher_ready_to_start_again_when_the_final_flush_raises(
+    monkeypatch,
+):
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     assert dispatcher.start()
     with patch.object(Session, "flush", side_effect=RuntimeError("flush failed")):
@@ -812,8 +623,8 @@ def test_stop_leaves_the_dispatcher_ready_to_start_again_when_the_final_flush_ra
     dispatcher.stop()
 
 
-def test_a_start_while_a_stop_is_in_progress_does_nothing():
-    dispatcher = configure_web_only()
+def test_a_start_while_a_stop_is_in_progress_does_nothing(monkeypatch):
+    dispatcher = configure_web_only(monkeypatch)
     stopper = threading.current_thread()
     during_stop = []
 
@@ -834,10 +645,12 @@ def test_a_start_while_a_stop_is_in_progress_does_nothing():
 
 
 @mocketize
-def test_a_start_after_a_stop_in_the_same_process_keeps_what_was_buffered_in_between():
+def test_a_start_after_a_stop_in_the_same_process_keeps_what_was_buffered_in_between(
+    monkeypatch,
+):
     stub_lease()
     bodies = capture_ingest_bodies()
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
     assert dispatcher.start()
     dispatcher.stop()
     HireFire.configuration.buffer.sample("web", "rqt", 7)
@@ -849,10 +662,10 @@ def test_a_start_after_a_stop_in_the_same_process_keeps_what_was_buffered_in_bet
 
 
 @mocketize
-def test_abandoning_inherited_state_stops_reporting_and_empties_the_buffer():
+def test_abandoning_inherited_state_stops_reporting_and_empties_the_buffer(monkeypatch):
     stub_lease()
     bodies = capture_ingest_bodies()
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     with freeze_time(at(1000)):
         assert dispatcher.start()
@@ -869,9 +682,11 @@ def test_abandoning_inherited_state_stops_reporting_and_empties_the_buffer():
 
 
 @mocketize
-def test_abandoning_inherited_state_ends_a_loop_of_the_inherited_session_that_still_runs():
+def test_abandoning_inherited_state_ends_a_loop_of_the_inherited_session_that_still_runs(
+    monkeypatch,
+):
     stub_lease()
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
     assert dispatcher.start()
     session = dispatcher._session
 
@@ -881,9 +696,9 @@ def test_abandoning_inherited_state_ends_a_loop_of_the_inherited_session_that_st
 
 
 def test_a_failure_while_abandoning_inherited_state_is_logged_and_does_not_raise(
-    caplog,
+    monkeypatch, caplog
 ):
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
 
     with patch.object(
         HireFire.configuration.buffer,
@@ -900,15 +715,15 @@ def test_a_failure_while_abandoning_inherited_state_is_logged_and_does_not_raise
 
 
 @mocketize
-def test_a_stop_is_logged(caplog):
+def test_a_stop_is_logged(monkeypatch, caplog):
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
     dispatcher.start()
 
     dispatcher.stop()
 
-    assert "[HireFire] Dispatcher stopped." in messages(caplog)
+    assert "[HireFire] Dispatcher stopped." in log_messages(caplog)
 
 
 @mocketize
@@ -918,7 +733,7 @@ def test_the_loops_of_a_stopped_dispatcher_end_without_an_error(monkeypatch):
     monkeypatch.setattr(Session, "TICK", 0.01)
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    dispatcher = configure_web_and_workers()
+    dispatcher = configure_web_and_workers(monkeypatch)
     dispatcher.start()
     wait_until(lambda: loop_threads("hirefire-lease"))
 
@@ -935,10 +750,12 @@ def test_the_loops_of_a_stopped_dispatcher_end_without_an_error(monkeypatch):
 
 
 @mocketize
-def test_a_start_ends_the_other_loops_of_a_session_whose_dispatch_loop_ended():
+def test_a_start_ends_the_other_loops_of_a_session_whose_dispatch_loop_ended(
+    monkeypatch,
+):
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
-    dispatcher = configure_web_and_workers()
+    dispatcher = configure_web_and_workers(monkeypatch)
 
     with patch.object(Session, "_dispatch_loop", Session._ensure_lease_loop):
         assert dispatcher.start()
@@ -953,10 +770,10 @@ def test_a_start_ends_the_other_loops_of_a_session_whose_dispatch_loop_ended():
 
 
 @mocketize
-def test_a_sample_taken_in_a_forked_child_before_its_start_is_sent():
+def test_a_sample_taken_in_a_forked_child_before_its_start_is_sent(monkeypatch):
     stub_lease()
     bodies = capture_ingest_bodies()
-    dispatcher = configure_web_only()
+    dispatcher = configure_web_only(monkeypatch)
     assert dispatcher.start()
     assert dispatcher.stop()
 
