@@ -1,5 +1,6 @@
-import os
 import re
+
+from hirefire_resource import env
 
 MAX_NAME_BYTES = 128
 ONE_OFF_DYNOS = ("run", "release")
@@ -10,11 +11,11 @@ def resolve() -> str | None:
 
 
 def explicit() -> str | None:
-    return env("HIREFIRE_SERVICE_NAME")
+    return env.get("HIREFIRE_SERVICE_NAME")
 
 
 def heroku_dyno() -> str | None:
-    dyno = env("DYNO")
+    dyno = env.get("DYNO")
     if dyno is None:
         return None
 
@@ -22,11 +23,11 @@ def heroku_dyno() -> str | None:
         name = dyno.partition(".")[0]
     else:
         name = re.sub(r"-[A-Za-z0-9]+-[A-Za-z0-9]+\Z", "", dyno)
-    return presence(name)
+    return env.clean(name)
 
 
 def render_service() -> str | None:
-    return env("RENDER_SERVICE_NAME")
+    return env.get("RENDER_SERVICE_NAME")
 
 
 def heroku_conflict() -> bool:
@@ -52,19 +53,5 @@ def heroku_web_process() -> bool:
 
 
 def render_web_service() -> bool:
-    service_type = env("RENDER_SERVICE_TYPE")
+    service_type = env.get("RENDER_SERVICE_TYPE")
     return service_type is not None and service_type.lower() == "web"
-
-
-def env(name: str) -> str | None:
-    value = os.environ.get(name)
-    if value is None:
-        return None
-    return presence(value.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
-
-
-def presence(value: object | None) -> str | None:
-    if value is None:
-        return None
-    stripped = str(value).strip()
-    return stripped if stripped else None

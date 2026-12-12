@@ -7,12 +7,13 @@ from typing import Any
 
 import redis
 
+from hirefire_resource import env
 from hirefire_resource._types import QueueName
-from hirefire_resource.identity import env, presence
 from hirefire_resource.log import address
+from hirefire_resource.macro.helpers.redis import redis_tls_options
 from hirefire_resource.plan import hooks as _plan_hooks
 from hirefire_resource.strategy import JQS
-from hirefire_resource.utility import normalize_queues, redis_tls_options
+from hirefire_resource.utility import normalize_queues
 
 __all__ = [
     "async_job_queue_latency",
@@ -41,12 +42,12 @@ def plan_options(strategy: object, options: object) -> dict[str, Any]:
 
 def _resolve_redis_url(redis_url: str | None) -> str:
     return (
-        presence(redis_url)
-        or env("REDIS_TLS_URL")
-        or env("REDIS_URL")
-        or env("REDISTOGO_URL")
-        or env("REDISCLOUD_URL")
-        or env("OPENREDIS_URL")
+        env.clean(redis_url)
+        or env.get("REDIS_TLS_URL")
+        or env.get("REDIS_URL")
+        or env.get("REDISTOGO_URL")
+        or env.get("REDISCLOUD_URL")
+        or env.get("OPENREDIS_URL")
         or "redis://localhost:6379/0"
     )
 
@@ -205,7 +206,7 @@ def _key_prefix() -> str:
         return getattr(defaults, "RQ_KEY_PREFIX", "rq")
     if not _INSTALLED_RQ_READS_KEY_PREFIX:
         return "rq"
-    return env("RQ_KEY_PREFIX") or "rq"
+    return env.get("RQ_KEY_PREFIX") or "rq"
 
 
 def _count_working(pipeline: Any, prefix: str, queue: str, now: float) -> None:
@@ -237,7 +238,7 @@ def _iso_to_unix(iso_time: str) -> float | None:
 
 
 def plan_connection_options() -> dict[str, Any]:
-    url = env("HIREFIRE_RQ_URL")
+    url = env.get("HIREFIRE_RQ_URL")
     return {"redis_url": url} if url else {}
 
 

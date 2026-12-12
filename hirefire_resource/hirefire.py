@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from hirefire_resource import host, identity, plan
+from hirefire_resource import env, host, identity, plan
 from hirefire_resource.configuration import Configuration
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.log import format_error, safe_log
@@ -60,7 +60,7 @@ class HireFire:
     def after_fork_in_parent(cls) -> None:
         try:
             if cls._configuration is None and not (
-                identity.platform_http_role() and identity.env("HIREFIRE_TOKEN")
+                identity.platform_http_role() and env.get("HIREFIRE_TOKEN")
             ):
                 return
             configuration = cls.configuration
@@ -92,7 +92,7 @@ class HireFire:
             if configuration is None:
                 if (
                     identity.platform_http_role()
-                    and identity.env("HIREFIRE_TOKEN")
+                    and env.get("HIREFIRE_TOKEN")
                     and not _forked_for_a_job()
                 ):
                     cls.configuration.dispatcher.start()

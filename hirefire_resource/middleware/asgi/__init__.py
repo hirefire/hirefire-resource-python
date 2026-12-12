@@ -2,8 +2,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Mapping, MutableMapping
 from typing import Any
 
-from hirefire_resource import HireFire
-from hirefire_resource.identity import presence
+from hirefire_resource import HireFire, env
 from hirefire_resource.middleware import mark_measured, process_request_queue_time
 
 __all__ = [
@@ -33,11 +32,11 @@ def request_start_from_scope(scope: Mapping[str, Any]) -> str | None:
         else:
             name = str(header_name).lower().encode("utf-8")
         if name == b"x-request-start":
-            value = presence(_decode_header_value(header_value))
+            value = env.clean(_decode_header_value(header_value))
             if value is not None:
                 return value
         elif name == b"x-queue-start" and queue_start is None:
-            queue_start = presence(_decode_header_value(header_value))
+            queue_start = env.clean(_decode_header_value(header_value))
     return queue_start
 
 

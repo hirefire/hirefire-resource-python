@@ -7,10 +7,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from hirefire_resource import env
 from hirefire_resource.client import Client, Response
 from hirefire_resource.dispatcher.failure_log import FailureLog
 from hirefire_resource.errors import RequestError
-from hirefire_resource.identity import MAX_NAME_BYTES, presence
+from hirefire_resource.identity import MAX_NAME_BYTES
 
 if TYPE_CHECKING:
     from hirefire_resource.configuration import Configuration
@@ -231,14 +232,14 @@ class Lease:
         if not isinstance(entry, dict):
             return None
 
-        name = presence(entry.get("name"))
-        strategy = presence(entry.get("strategy"))
+        name = env.clean(entry.get("name"))
+        strategy = env.clean(entry.get("strategy"))
         if not name or not strategy or len(name.encode("utf-8")) > MAX_NAME_BYTES:
             return None
 
         normalized = {**entry, "name": name, "strategy": strategy}
         if "adapter" in entry:
-            normalized["adapter"] = presence(entry["adapter"]) or ""
+            normalized["adapter"] = env.clean(entry["adapter"]) or ""
         return normalized
 
     @staticmethod

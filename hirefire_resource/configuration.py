@@ -1,7 +1,7 @@
 import logging
 import threading
 
-from hirefire_resource import identity
+from hirefire_resource import env, identity
 from hirefire_resource._types import Sampler
 from hirefire_resource.buffer import Buffer
 from hirefire_resource.dispatcher import Dispatcher
@@ -39,8 +39,8 @@ class Configuration:
     @property
     def token(self) -> str | None:
         if self._token is not None:
-            return identity.presence(self._token)
-        return identity.env("HIREFIRE_TOKEN")
+            return env.clean(self._token)
+        return env.get("HIREFIRE_TOKEN")
 
     @token.setter
     def token(self, value: str | None) -> None:

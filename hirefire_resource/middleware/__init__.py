@@ -4,8 +4,7 @@ import time
 from collections.abc import Callable, Mapping, MutableMapping
 from typing import Any
 
-from hirefire_resource import HireFire
-from hirefire_resource.identity import presence
+from hirefire_resource import HireFire, env
 from hirefire_resource.log import format_error
 from hirefire_resource.utility import round_half_up
 
@@ -37,7 +36,7 @@ def process_request_queue_time(
         raw: object | None = request_start
         if extract is not None:
             raw = extract(source) if source is not None else extract()
-        request_start = presence(raw)
+        request_start = env.clean(raw)
         if not request_start:
             return
 

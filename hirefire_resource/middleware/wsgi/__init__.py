@@ -1,11 +1,11 @@
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
-from hirefire_resource.identity import presence
+from hirefire_resource import env
 
 
 def request_start_from_environ(environ: Mapping[str, Any]) -> str | None:
-    return presence(environ.get("HTTP_X_REQUEST_START")) or presence(
+    return env.clean(environ.get("HTTP_X_REQUEST_START")) or env.clean(
         environ.get("HTTP_X_QUEUE_START")
     )
 

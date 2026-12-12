@@ -2,8 +2,7 @@ import json
 import logging
 import re
 
-from hirefire_resource import fork_guard
-from hirefire_resource.identity import env
+from hirefire_resource import env, fork_guard
 
 fork_guard.install()
 
@@ -56,7 +55,7 @@ def _on_one_line(text: str) -> str:
 
 
 def verbose() -> bool:
-    value = env("HIREFIRE_VERBOSE")
+    value = env.get("HIREFIRE_VERBOSE")
     return value is not None and value.lower() not in ("0", "false", "no")
 
 

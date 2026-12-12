@@ -5,15 +5,13 @@ import sys
 import time
 from typing import Any
 
+from hirefire_resource import env
 from hirefire_resource._types import QueueName
-from hirefire_resource.identity import env, presence
 from hirefire_resource.log import address
+from hirefire_resource.macro.helpers.rabbitmq import rabbitmq_queue_missing
+from hirefire_resource.macro.helpers.redis import redis_tls_options
 from hirefire_resource.plan import hooks as _plan_hooks
-from hirefire_resource.utility import (
-    normalize_queues,
-    rabbitmq_queue_missing,
-    redis_tls_options,
-)
+from hirefire_resource.utility import normalize_queues
 
 __all__ = [
     "async_job_queue_latency",
@@ -185,13 +183,13 @@ async def async_job_queue_latency(
 
 def plan_connection_options() -> dict[str, Any]:
     out: dict[str, Any] = {}
-    url = env("HIREFIRE_DRAMATIQ_URL")
+    url = env.get("HIREFIRE_DRAMATIQ_URL")
     broker = _app_broker()
     if url:
         out["broker_url"] = url
     elif _is_redis_broker(broker) or _is_rabbitmq_broker(broker):
         out["broker"] = broker
-    namespace = env("HIREFIRE_DRAMATIQ_NAMESPACE")
+    namespace = env.get("HIREFIRE_DRAMATIQ_NAMESPACE")
     if namespace:
         out["namespace"] = namespace
     return out
@@ -223,7 +221,7 @@ def _canonical_queue_name(name: str) -> str:
 
 
 def _resolve_broker_url(broker_url: str | None) -> str:
-    explicit = presence(broker_url)
+    explicit = env.clean(broker_url)
     if explicit:
         return explicit
 
@@ -238,7 +236,7 @@ def _resolve_broker_url(broker_url: str | None) -> str:
         "REDISCLOUD_URL",
         "OPENREDIS_URL",
     ):
-        value = env(key)
+        value = env.get(key)
         if value:
             return value
 
@@ -255,7 +253,7 @@ def _resolve_namespace(namespace: str | None, broker: object | None) -> str:
         if broker_ns is not None and str(broker_ns).strip():
             return str(broker_ns).strip()
 
-    env_ns = env("HIREFIRE_DRAMATIQ_NAMESPACE")
+    env_ns = env.get("HIREFIRE_DRAMATIQ_NAMESPACE")
     if env_ns:
         return env_ns
     return _DEFAULT_NAMESPACE

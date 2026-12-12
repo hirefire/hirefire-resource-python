@@ -16,13 +16,14 @@ from celery import Celery
 from celery.signals import before_task_publish
 from dateutil.parser import parse
 
+from hirefire_resource import env
 from hirefire_resource._types import QueueName
 from hirefire_resource.errors import SampleIncompleteError, SampleNotReadyError
-from hirefire_resource.identity import env, presence
 from hirefire_resource.log import address, format_error, quote, safe_log
+from hirefire_resource.macro.helpers.rabbitmq import rabbitmq_queue_missing
 from hirefire_resource.plan import hooks as _plan_hooks
 from hirefire_resource.strategy import JQS
-from hirefire_resource.utility import normalize_queues, rabbitmq_queue_missing
+from hirefire_resource.utility import normalize_queues
 
 __all__ = [
     "async_job_queue_latency",
@@ -367,7 +368,7 @@ def _as_str(value: bytes | str) -> str:
 
 
 def _resolve_broker_url(broker_url: str | None) -> str:
-    explicit = presence(broker_url)
+    explicit = env.clean(broker_url)
     if explicit:
         return explicit
 
@@ -383,7 +384,7 @@ def _resolve_broker_url(broker_url: str | None) -> str:
         "REDISCLOUD_URL",
         "OPENREDIS_URL",
     ):
-        value = env(key)
+        value = env.get(key)
         if value:
             return value
 
@@ -624,7 +625,7 @@ def _is_fallback_app(app: Any, default: Any) -> bool:
 
 
 def plan_connection_options() -> dict[str, Any]:
-    url = env("HIREFIRE_CELERY_BROKER_URL")
+    url = env.get("HIREFIRE_CELERY_BROKER_URL")
     if url:
         return {"broker_url": url}
     apps = _host_apps()

@@ -3,7 +3,7 @@ import math
 import os
 import time
 
-from hirefire_resource.identity import env
+from hirefire_resource import env
 
 
 class Usage:
@@ -145,7 +145,7 @@ class Usage:
 
     @classmethod
     def heroku_entitlement(cls) -> float | None:
-        if env("DYNO") is None:
+        if env.get("DYNO") is None:
             return None
 
         limit = cls._number(cls.read(cls.CEDAR_MEMORY_LIMIT))
@@ -155,10 +155,10 @@ class Usage:
 
     @classmethod
     def render_entitlement(cls) -> float | None:
-        if env("RENDER") is None:
+        if env.get("RENDER") is None:
             return None
 
-        count = cls._number(env("RENDER_CPU_COUNT"))
+        count = cls._number(env.get("RENDER_CPU_COUNT"))
         return count if count is not None and count > 0 else None
 
     @classmethod
