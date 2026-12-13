@@ -32,9 +32,10 @@ class Probe:
         queues = entry.get("queues")
         options = entry.get("options")
         strategy = entry.get("strategy")
+        adapter = entry.get("adapter")
         self._ops.append(
             {
-                "adapter": entry.get("adapter"),
+                "adapter": None if adapter == "" else adapter,
                 "strategy": "" if strategy is None else str(strategy),
                 "queues": queues if isinstance(queues, list) else [],
                 "options": options if isinstance(options, dict) else {},

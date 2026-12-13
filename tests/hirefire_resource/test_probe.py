@@ -66,6 +66,21 @@ def test_record_none_strategy_is_empty_string():
     assert probe.finish()["ops"][0]["strategy"] == ""
 
 
+def test_record_normalizes_empty_adapter_to_none(caplog):
+    probe = Probe.start()
+    probe.record({"adapter": "", "strategy": "jql", "queues": []}, 1.0)
+    op = probe.finish()["ops"][0]
+
+    assert op["adapter"] is None
+    logger = logging.getLogger("hirefire_probe_test_empty_adapter")
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        probe.log_to(logger)
+    assert any(
+        "sample adapter=None strategy=jql queues= ms=1.0" in r.getMessage()
+        for r in caplog.records
+    )
+
+
 def test_record_non_dict_entry_coerces():
     probe = Probe.start()
     probe.record(None, 2.0)

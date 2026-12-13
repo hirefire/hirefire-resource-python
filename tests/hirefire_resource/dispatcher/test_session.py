@@ -491,6 +491,37 @@ def test_sample_trace_attached_when_grant_trace_true(session):
 
 
 @mocketize
+def test_sample_trace_emits_null_adapter_for_strategy_only_lease_entry(
+    monkeypatch, caplog, session
+):
+    monkeypatch.setenv("HIREFIRE_VERBOSE", "1")
+    stub_lease(
+        granted=True,
+        trace=True,
+        plan={
+            "version": 1,
+            "job_queues": [
+                {
+                    "name": "worker",
+                    "strategy": "jql",
+                    "adapter": None,
+                    "queues": [],
+                    "options": {},
+                }
+            ],
+        },
+    )
+    bodies = capture_ingest_bodies()
+    HireFire.configuration.dyno("worker", lambda: 42)
+
+    job_queue_pass(session)
+    session.report()
+
+    assert bodies[0][0]["sample_trace"]["ops"][0]["adapter"] is None
+    assert "sample adapter=None strategy=jql" in caplog.text
+
+
+@mocketize
 def test_a_session_halted_during_a_round_samples_no_further_entry_and_traces_only_what_ran(
     monkeypatch, session
 ):
