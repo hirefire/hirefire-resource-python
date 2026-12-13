@@ -23,6 +23,13 @@ def clean_env(**extra):
     return env
 
 
+def python_version_key(tag):
+    digits = tag.removeprefix("py")
+    if len(digits) >= 2 and digits.isdigit():
+        return (int(digits[0]), int(digits[1:]))
+    return (-1, -1)
+
+
 def select_envs():
     output = subprocess.run(
         ["tox", "-l"],
@@ -42,7 +49,7 @@ def select_envs():
         if factor not in chosen:
             order.append(factor)
             chosen[factor] = (py, name)
-        elif py > chosen[factor][0]:
+        elif python_version_key(py) > python_version_key(chosen[factor][0]):
             chosen[factor] = (py, name)
     return [chosen[factor][1] for factor in order]
 
