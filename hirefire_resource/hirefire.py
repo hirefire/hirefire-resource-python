@@ -99,6 +99,9 @@ class HireFire:
             cls._handoff_watch = None
             configuration = cls._configuration
             if configuration is None:
+                plan.reinit_macros_after_fork(
+                    lambda: logging.getLogger("hirefire_resource")
+                )
                 if (
                     identity.platform_http_role()
                     and env.get("HIREFIRE_TOKEN")

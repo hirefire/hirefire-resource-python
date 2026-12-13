@@ -15,7 +15,13 @@ from hirefire_resource.client import Client
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.middleware import process_request_queue_time
-from tests.helpers import HIREFIRE_TOKEN, STARTING, fork_and_report, wait_until
+from tests.helpers import (
+    HIREFIRE_TOKEN,
+    STARTING,
+    fake_macro,
+    fork_and_report,
+    wait_until,
+)
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:This process .* is multi-threaded:DeprecationWarning"
@@ -755,3 +761,36 @@ def test_a_forked_child_that_configures_logging_with_dict_config_keeps_hirefire_
     )
 
     assert f"host INFO hirefire_resource {STARTING}" in result.stderr.splitlines()
+
+
+def test_after_fork_in_child_reinitializes_imported_macros_when_unconfigured(
+    load_macros,
+):
+    assert HireFire._configuration is None
+    called = []
+    load_macros(celery=fake_macro(reinit_after_fork=lambda: called.append("celery")))
+
+    with patch("hirefire_resource.hirefire.logging.getLogger") as get_logger:
+        HireFire.after_fork_in_child()
+        get_logger.assert_not_called()
+
+    assert called == ["celery"]
+    assert HireFire._configuration is None
+
+
+def test_after_fork_in_child_logs_macro_reinit_error_when_unconfigured(
+    load_macros, caplog
+):
+    assert HireFire._configuration is None
+
+    def broken_reinit():
+        raise RuntimeError("reinit boom")
+
+    load_macros(celery=fake_macro(reinit_after_fork=broken_reinit))
+
+    HireFire.after_fork_in_child()
+
+    assert HireFire._configuration is None
+    assert (
+        'reinit_after_fork for "celery" raised RuntimeError: reinit boom' in caplog.text
+    )
