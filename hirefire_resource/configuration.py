@@ -157,10 +157,7 @@ class Configuration:
                 self._warn_rqt_unresolved_once()
             return None
 
-        if (
-            self._always_on_http is None
-            or self._always_on_http.name.lower() != name.lower()
-        ):
+        if self._always_on_http is None or self._always_on_http.name != name:
             self._always_on_http = HTTP(name, self.buffer)
         return self._always_on_http
 
@@ -170,10 +167,7 @@ class Configuration:
             self._warn_cpu_unresolved_once()
             return []
 
-        if (
-            self._always_on_cpu is None
-            or self._always_on_cpu.name.lower() != resolved.lower()
-        ):
+        if self._always_on_cpu is None or self._always_on_cpu.name != resolved:
             self._always_on_cpu = CPU(resolved, self.buffer)
         return [self._always_on_cpu]
 

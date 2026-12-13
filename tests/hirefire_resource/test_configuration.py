@@ -281,11 +281,33 @@ def test_http_source_rebuilds_when_identity_name_changes(config, monkeypatch):
     assert second is not first
 
 
+def test_http_source_rebuilds_when_identity_casing_changes(config, monkeypatch):
+    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web")
+    first = config.http_source()
+    assert first is not None
+    assert first.name == "web"
+    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "Web")
+    second = config.http_source()
+    assert second is not None
+    assert second.name == "Web"
+    assert second is not first
+
+
 def test_always_on_cpu_when_identity_resolves(config, monkeypatch):
     monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "clock")
     sources = config.active_cpu_sources()
     assert len(sources) == 1
     assert sources[0].name == "clock"
+
+
+def test_active_cpu_sources_rebuilds_when_identity_casing_changes(config, monkeypatch):
+    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web")
+    [first] = config.active_cpu_sources()
+    assert first.name == "web"
+    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "Web")
+    [second] = config.active_cpu_sources()
+    assert second.name == "Web"
+    assert second is not first
 
 
 def test_cpu_disabled_when_identity_unresolved(config, caplog):
