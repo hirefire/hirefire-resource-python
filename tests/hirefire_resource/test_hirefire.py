@@ -1,4 +1,5 @@
 import logging
+import threading
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -117,6 +118,79 @@ def test_reset_logs_macro_release_error_without_allocating_a_new_configuration(
 
     assert HireFire._configuration is None
     assert 'release for "celery" raised RuntimeError: release boom' in caplog.text
+
+
+def test_reset_with_no_configuration_logs_macro_release_error_without_allocating_one(
+    load_macros, caplog
+):
+    assert HireFire._configuration is None
+
+    def broken_release():
+        raise RuntimeError("release boom")
+
+    load_macros(celery=fake_macro(release=broken_release))
+    HireFire.reset()
+
+    assert HireFire._configuration is None
+    assert 'release for "celery" raised RuntimeError: release boom' in caplog.text
+
+
+def test_reset_racing_handoff_settle_does_not_recreate_or_leave_a_running_dispatcher(
+    set_HIREFIRE_TOKEN, monkeypatch
+):
+    from tests.dispatcher_helpers import answer, ingest
+
+    monkeypatch.setenv("DYNO", "web.1")
+    previous = HireFire.configuration
+    in_check = threading.Event()
+    release_check = threading.Event()
+
+    def slow_children_left():
+        in_check.set()
+        release_check.wait(5)
+        return False
+
+    monkeypatch.setattr(HireFire, "_children_left", staticmethod(slow_children_left))
+
+    with ingest(lambda _body: answer()):
+        HireFire._handed_over = True
+        watch = threading.Thread(target=HireFire._handoff_settled)
+        HireFire._handoff_watch = watch
+        watch.start()
+        assert in_check.wait(5)
+
+        resetter = threading.Thread(target=HireFire.reset)
+        resetter.start()
+        release_check.set()
+        watch.join(5)
+        resetter.join(5)
+
+    assert HireFire._configuration is None
+    assert not previous.dispatcher.running()
+
+
+def test_reset_closes_previous_requests_so_event_loop_ticks_stop():
+    class FakeLoop:
+        def __init__(self):
+            self.scheduled = []
+
+        def is_closed(self):
+            return False
+
+        def call_later(self, delay, callback, *args):
+            self.scheduled.append((delay, callback, args))
+
+    loop = FakeLoop()
+    previous = HireFire.configuration
+    previous.requests.attend(loop)
+    assert len(loop.scheduled) == 1
+
+    HireFire.reset()
+
+    _delay, callback, args = loop.scheduled[0]
+    callback(*args)
+    assert len(loop.scheduled) == 1
+    assert previous.requests.open_until() is None
 
 
 def test_boot_without_token_does_not_start_dispatcher():

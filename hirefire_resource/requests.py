@@ -51,6 +51,10 @@ class Requests:
                 return self._heard
             return None
 
+    def close(self) -> None:
+        with self._mutex:
+            self._loops = []
+
     def reinit_after_fork(self) -> None:
         self._mutex = threading.Lock()
         self._running = 0

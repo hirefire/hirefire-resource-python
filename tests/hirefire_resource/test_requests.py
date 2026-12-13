@@ -263,3 +263,26 @@ def test_a_fork_reset_frees_a_lock_that_a_thread_of_the_parent_held():
     ).start()
 
     assert answered.wait(5)
+
+
+def test_close_stops_event_loop_ticks_from_rescheduling(monkeypatch):
+    _clock(monkeypatch, 1000.0)
+    requests = Requests()
+    scheduled = []
+
+    class RecordingLoop(_Loop):
+        def call_later(self, delay, callback, *arguments):
+            super().call_later(delay, callback, *arguments)
+            scheduled.append((callback, arguments))
+
+    loop = RecordingLoop()
+    requests.attend(loop)
+    assert requests.open_until() == 1000
+    assert len(scheduled) == 1
+
+    requests.close()
+
+    assert requests.open_until() is None
+    callback, arguments = scheduled[0]
+    callback(*arguments)
+    assert len(scheduled) == 1
