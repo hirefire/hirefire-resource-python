@@ -184,6 +184,18 @@ def test_job_queue_size_requires_queues():
         job_queue_size(broker_url=redis_url)
 
 
+@pytest.mark.parametrize("queues", [(".DQ",), (".XQ",), (".DQ", ".XQ"), (" .DQ ",)])
+def test_suffix_only_queue_names_raise_missing_queue_error(queues):
+    with pytest.raises(MissingQueueError):
+        job_queue_size(*queues, broker_url=redis_url)
+    with pytest.raises(MissingQueueError):
+        job_queue_latency(*queues, broker_url=redis_url)
+
+
+def test_suffix_only_queue_name_alongside_valid_queue_is_skipped():
+    assert dramatiq_macro._canonical_queues(".DQ", ".XQ", "default") == {"default"}
+
+
 def test_job_queue_size_empty_queue():
     size = job_queue_size("default", broker_url=redis_url)
     assert_integer_count(size)

@@ -7,6 +7,7 @@ from typing import Any
 
 from hirefire_resource import env
 from hirefire_resource._types import QueueName
+from hirefire_resource.errors import MissingQueueError
 from hirefire_resource.log import address
 from hirefire_resource.macro.helpers.rabbitmq import rabbitmq_queue_missing
 from hirefire_resource.macro.helpers.redis import redis_tls_options
@@ -214,7 +215,10 @@ def queues_required() -> bool:
 
 def _canonical_queues(*queues: QueueName) -> set[str]:
     names = normalize_queues(*queues, allow_empty=False)
-    return {_canonical_queue_name(name) for name in names}
+    canonical = {base for name in names if (base := _canonical_queue_name(name))}
+    if not canonical:
+        raise MissingQueueError()
+    return canonical
 
 
 def _canonical_queue_name(name: str) -> str:
