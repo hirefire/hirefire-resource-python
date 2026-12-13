@@ -15,7 +15,7 @@ from hirefire_resource.client import Client
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.middleware import process_request_queue_time
-from tests.helpers import HIREFIRE_TOKEN, fork_and_report, wait_until
+from tests.helpers import HIREFIRE_TOKEN, STARTING, fork_and_report, wait_until
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:This process .* is multi-threaded:DeprecationWarning"
@@ -711,3 +711,47 @@ def test_a_fork_from_a_module_that_only_resembles_a_job_forker_is_a_handover(
 
     assert report == "True"
     assert web_process._session is not session
+
+
+def test_a_forked_child_that_configures_logging_with_dict_config_keeps_hirefire_lines():
+    config = {
+        "version": 1,
+        "formatters": {"host": {"format": "host %(levelname)s %(name)s %(message)s"}},
+        "handlers": {
+            "console": {"class": "logging.StreamHandler", "formatter": "host"}
+        },
+        "root": {"level": "INFO", "handlers": ["console"]},
+    }
+    script = (
+        "import logging, logging.config, os, sys\n"
+        "from hirefire_resource import HireFire\n"
+        "with HireFire.configure() as configuration:\n"
+        "    configuration.dyno('worker', lambda: 1)\n"
+        "assert 'hirefire_resource' not in logging.Logger.manager.loggerDict\n"
+        "pid = os.fork()\n"
+        "if pid == 0:\n"
+        f"    logging.config.dictConfig({config!r})\n"
+        f"    HireFire.configuration.token = {HIREFIRE_TOKEN!r}\n"
+        "    HireFire.boot()\n"
+        "    sys.stderr.flush()\n"
+        "    os._exit(0)\n"
+        "_, status = os.waitpid(pid, 0)\n"
+        "assert os.waitstatus_to_exitcode(status) == 0\n"
+    )
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in ("HIREFIRE_TOKEN", "DYNO")
+    }
+    env["HIREFIRE_DATA_URL"] = "http://127.0.0.1:9"
+    env["DYNO"] = "worker.1"
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+
+    assert f"host INFO hirefire_resource {STARTING}" in result.stderr.splitlines()

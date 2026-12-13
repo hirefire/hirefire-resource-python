@@ -302,7 +302,8 @@ def test_abandon_inherited_state_calls_reinit_macros_after_fork(monkeypatch):
     dispatcher = configure_web_only(monkeypatch)
     with patch.object(plan, "reinit_macros_after_fork") as reinit:
         dispatcher.abandon_inherited_state()
-        reinit.assert_called_once_with(HireFire.configuration.logger)
+        reinit.assert_called_once_with(dispatcher._logger)
+        assert reinit.call_args.args[0]() is HireFire.configuration.logger
 
 
 @mocketize
@@ -318,7 +319,8 @@ def test_start_after_fork_calls_reinit_macros_after_fork(monkeypatch):
         patch.object(plan, "reinit_macros_after_fork") as reinit,
     ):
         assert dispatcher.start()
-        reinit.assert_called_once_with(HireFire.configuration.logger)
+        reinit.assert_called_once_with(dispatcher._logger)
+        assert reinit.call_args.args[0]() is HireFire.configuration.logger
         dispatcher.stop()
 
 

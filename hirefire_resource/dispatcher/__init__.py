@@ -105,7 +105,7 @@ class Dispatcher:
             if session is not None:
                 session.discard_inherited()
             self._configuration.buffer.reinit_after_fork()
-            plan.reinit_macros_after_fork(self._logger())
+            plan.reinit_macros_after_fork(self._logger)
             self._configuration.reset_after_fork()
         except Exception as error:
             safe_log(
