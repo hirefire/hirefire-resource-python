@@ -199,6 +199,30 @@ def _connection(app: Any, url: str | None) -> Any:
     return _caller_connection(app)
 
 
+@contextmanager
+def _channels(connection: Any) -> Iterator[Callable[[], Any]]:
+    channel = connection.channel()
+
+    def current() -> Any:
+        nonlocal channel
+        if not getattr(channel, "is_open", True):
+            _close_channel(channel)
+            channel = connection.channel()
+        return channel
+
+    try:
+        yield current
+    finally:
+        _close_channel(channel)
+
+
+def _close_channel(channel: Any) -> None:
+    try:
+        channel.close()
+    except Exception:
+        pass
+
+
 @mitigate_connection_reset_error()
 def job_queue_latency(
     *queues: QueueName,
@@ -209,13 +233,21 @@ def job_queue_latency(
     app, url = _sample_app(broker_url, celery_app)
 
     with _connection(app, url) as connection:
-        with connection.channel() as channel:
+        with _channels(connection) as channel_for:
+            channel = channel_for()
             if hasattr(channel, "_size"):
-                fn = _job_queue_latency_redis
-            else:
-                fn = _job_queue_latency_rabbitmq
-
-            return float(max(fn(channel, queue) for queue in queue_names))
+                return float(
+                    max(
+                        _job_queue_latency_redis(channel, queue)
+                        for queue in queue_names
+                    )
+                )
+            return float(
+                max(
+                    _job_queue_latency_rabbitmq(channel_for(), queue)
+                    for queue in queue_names
+                )
+            )
 
 
 async def async_job_queue_latency(
@@ -239,8 +271,8 @@ def job_queue_size(
     app, url = _sample_app(broker_url, celery_app)
 
     with _connection(app, url) as connection:
-        with connection.channel() as channel:
-            size = _job_queue_size_broker(app, channel, queue_names)
+        with _channels(connection) as channel_for:
+            size = _job_queue_size_broker(app, channel_for, queue_names)
 
     if skip_working:
         return size
@@ -308,8 +340,13 @@ def run_at_header_signal(
     if headers is None:
         return
 
-    eta = headers.get("eta") or (body.get("eta") if isinstance(body, dict) else None)
-    headers["run_at"] = eta or datetime.now(UTC).isoformat()
+    try:
+        eta = headers.get("eta") or (
+            body.get("eta") if isinstance(body, dict) else None
+        )
+        headers["run_at"] = eta or datetime.now(UTC).isoformat()
+    except Exception:
+        pass
 
 
 def _list_key(channel: Any, queue: str) -> str:
@@ -438,13 +475,14 @@ def _return_to_queue(channel: Any, delivery_tag: int) -> None:
 
 
 def _job_queue_size_broker(
-    app: Any, channel: Any, queues: set[str] | tuple[str, ...]
+    app: Any, channel_for: Callable[[], Any], queues: set[str] | tuple[str, ...]
 ) -> int:
+    channel = channel_for()
     if hasattr(channel, "_size"):
         return sum(channel._size(queue) for queue in queues)
     queue_args = _get_queue_arguments_from_app(app, queues)
     return sum(
-        _job_queue_size_rabbitmq(channel, queue, queue_args.get(queue))
+        _job_queue_size_rabbitmq(channel_for(), queue, queue_args.get(queue))
         for queue in queues
     )
 

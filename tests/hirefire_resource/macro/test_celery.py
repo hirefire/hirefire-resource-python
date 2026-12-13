@@ -313,6 +313,15 @@ def test_the_publish_handler_does_nothing_for_a_publish_without_headers():
     assert celery_macro.run_at_header_signal(headers=None, body={"eta": None}) is None
 
 
+def test_the_publish_handler_tolerates_unwritable_or_broken_headers():
+    class BrokenHeaders:
+        def get(self, _key):
+            raise RuntimeError("boom")
+
+    assert celery_macro.run_at_header_signal(headers=BrokenHeaders()) is None
+    assert celery_macro.run_at_header_signal(headers=object()) is None
+
+
 def test_the_publish_handler_takes_the_time_from_the_body_of_a_protocol_one_task():
     headers = {}
 
@@ -1117,6 +1126,110 @@ def test_a_peeked_message_that_cannot_be_returned_fails_the_sample():
         _job_queue_latency_rabbitmq(FakeChannel(), "celery")
 
     assert raised.value is error
+
+
+@pytest.mark.parametrize("missing_first", [True, False])
+def test_rabbitmq_multi_queue_reads_existing_queue_alongside_missing_queue(
+    monkeypatch, caplog, missing_first
+):
+    app = _celery(amqp_url)
+    missing = f"missing-{uuid.uuid4().hex}"
+    existing = f"existing-{uuid.uuid4().hex}"
+    with app.connection_or_acquire() as connection:
+        channel = connection.default_channel
+        channel.queue_delete(queue=missing)
+        channel.queue_delete(queue=existing)
+        channel.queue_declare(queue=existing, durable=True, auto_delete=False)
+    try:
+        sent_at = datetime.now(UTC)
+        for _ in range(2):
+            app.send_task(
+                "test_task",
+                queue=existing,
+                eta=sent_at - timedelta(seconds=6),
+            )
+        order = (missing, existing) if missing_first else (existing, missing)
+        monkeypatch.setattr(
+            celery_macro,
+            "normalize_queues",
+            lambda *_queues, allow_empty=False: order,
+        )
+
+        _assert_size(2, missing, existing, broker_url=amqp_url, skip_working=True)
+        _assert_latency(
+            job_queue_latency(missing, existing, broker_url=amqp_url), 6, sent_at
+        )
+        warnings = [
+            record.getMessage()
+            for record in caplog.records
+            if "does not exist" in record.getMessage()
+        ]
+        assert warnings == [
+            f'[HireFire] RabbitMQ queue "{missing}" does not exist. '
+            "It counts as 0 messages."
+        ]
+    finally:
+        with app.connection_or_acquire() as connection:
+            connection.default_channel.queue_delete(queue=existing)
+
+
+def test_rabbitmq_multi_queue_reopens_a_closed_channel_after_missing_queue(monkeypatch):
+    due = (datetime.now(UTC) - timedelta(seconds=10)).isoformat()
+    opened = []
+    closed = []
+
+    class ClosingChannel:
+        def __init__(self, index):
+            self.index = index
+            self.is_open = True
+
+        def queue_declare(self, queue, passive=True, arguments=None):
+            assert self.is_open
+            if queue == "missing":
+                self.is_open = False
+                raise NotFound("NOT_FOUND - no queue 'missing' in vhost '/'")
+            return SimpleNamespace(message_count=3)
+
+        def basic_get(self, queue):
+            assert self.is_open
+            if queue == "missing":
+                self.is_open = False
+                raise NotFound("NOT_FOUND - no queue 'missing' in vhost '/'")
+            return SimpleNamespace(delivery_tag=1, headers={"run_at": due})
+
+        def send_method(self, _method, _sig, _args):
+            assert self.is_open
+
+        def close(self):
+            closed.append(self.index)
+            if self.index == 0:
+                raise RuntimeError("already closed")
+
+    class FakeConnection:
+        def channel(self):
+            channel = ClosingChannel(len(opened))
+            opened.append(channel)
+            return channel
+
+    @contextmanager
+    def fake_connection(_app, _url):
+        yield FakeConnection()
+
+    monkeypatch.setattr(celery_macro, "_connection", fake_connection)
+    monkeypatch.setattr(
+        celery_macro,
+        "normalize_queues",
+        lambda *_queues, allow_empty=False: ("missing", "existing"),
+    )
+    app = SimpleNamespace(conf=SimpleNamespace(task_queues=[]))
+
+    assert job_queue_size("missing", "existing", celery_app=app, skip_working=True) == 3
+    latency = job_queue_latency("missing", "existing", celery_app=app)
+
+    assert_float_seconds(latency)
+    assert latency >= 9.0
+    assert len(opened) == 4
+    assert closed == [0, 1, 2, 3]
 
 
 def _held_tasks_control():
