@@ -19,17 +19,21 @@ MAX_QUEUE_NAME_BYTES = 128
 _import_errors: dict[str, Exception] = {}
 
 
+def _ready(module: object) -> bool:
+    return module is not None and not getattr(
+        getattr(module, "__spec__", None), "_initializing", False
+    )
+
+
 def any_library_loaded() -> bool:
-    return any(adapter in sys.modules for adapter in ADAPTERS)
+    return any(_ready(sys.modules.get(adapter)) for adapter in ADAPTERS)
 
 
 def load_macro(adapter: str) -> Any:
-    if adapter not in sys.modules:
+    if not _ready(sys.modules.get(adapter)):
         return None
     loaded = sys.modules.get(ADAPTERS[adapter])
-    if loaded is not None and not getattr(
-        getattr(loaded, "__spec__", None), "_initializing", False
-    ):
+    if _ready(loaded):
         return loaded
     if adapter not in _import_errors:
         try:

@@ -33,6 +33,60 @@ def test_a_library_counts_as_loaded_once_its_module_is_imported(library):
         assert plan.any_library_loaded()
 
 
+@pytest.mark.parametrize("library", HOSTS)
+@pytest.mark.parametrize(
+    "placeholder",
+    [None, SimpleNamespace(__spec__=SimpleNamespace(_initializing=True))],
+)
+def test_a_none_sentinel_or_initializing_library_does_not_count_as_loaded(
+    library, placeholder
+):
+    without = {key: value for key, value in sys.modules.items() if key not in HOSTS}
+    with patch.dict(sys.modules, without, clear=True):
+        sys.modules[library] = placeholder
+        assert not plan.any_library_loaded()
+
+
+@pytest.mark.parametrize(
+    "placeholder",
+    [None, SimpleNamespace(__spec__=SimpleNamespace(_initializing=True))],
+)
+def test_load_macro_skips_a_none_sentinel_or_initializing_library(
+    monkeypatch, placeholder
+):
+    monkeypatch.setattr(plan, "_import_errors", {})
+    attempts = []
+
+    def fail_import(name):
+        attempts.append(name)
+        raise AssertionError(f"unexpected import of {name}")
+
+    monkeypatch.setitem(sys.modules, "celery", placeholder)
+    monkeypatch.delitem(sys.modules, plan.ADAPTERS["celery"], raising=False)
+    monkeypatch.setattr(plan, "importlib", SimpleNamespace(import_module=fail_import))
+
+    assert plan.load_macro("celery") is None
+    assert attempts == []
+    assert plan._import_errors == {}
+
+
+def test_load_macro_loads_once_an_initializing_library_finishes(monkeypatch):
+    monkeypatch.setattr(plan, "_import_errors", {})
+    spec = SimpleNamespace(_initializing=True)
+    ready_macro = fake_macro()
+    monkeypatch.setitem(sys.modules, "celery", SimpleNamespace(__spec__=spec))
+    monkeypatch.delitem(sys.modules, plan.ADAPTERS["celery"], raising=False)
+    monkeypatch.setattr(
+        plan, "importlib", SimpleNamespace(import_module=lambda _name: ready_macro)
+    )
+
+    assert plan.load_macro("celery") is None
+
+    spec._initializing = False
+    assert plan.any_library_loaded()
+    assert plan.load_macro("celery") is ready_macro
+
+
 def test_a_module_outside_the_adapter_list_does_not_count_as_a_loaded_library():
     without = {key: value for key, value in sys.modules.items() if key not in HOSTS}
     with patch.dict(sys.modules, without, clear=True):
