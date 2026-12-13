@@ -51,7 +51,7 @@ class Configuration:
         return self._logger or logging.getLogger("hirefire_resource")
 
     @logger.setter
-    def logger(self, value: logging.Logger) -> None:
+    def logger(self, value: logging.Logger | None) -> None:
         self._logger = value
 
     def dyno(self, name: str, sampler: Sampler | None = None) -> None:

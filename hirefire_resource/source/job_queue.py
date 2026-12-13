@@ -4,7 +4,7 @@ from collections.abc import Callable, Coroutine
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, TypeVar
 
-from hirefire_resource._types import Sampler
+from hirefire_resource._types import Sampler, SampleValue
 
 _T = TypeVar("_T")
 
@@ -14,7 +14,7 @@ class JobQueue:
         self.name = str(name)
         self._sampler = sampler
 
-    def sample(self) -> float | str:
+    def sample(self) -> SampleValue:
         value = self._sampler()
         if isinstance(value, Coroutine):
             with asyncio.Runner() as runner:

@@ -1,13 +1,18 @@
 import ast
 import importlib
 import inspect
+import logging
 from collections.abc import Iterator
+from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
+from typing import get_args
 
 import hirefire_resource
-from hirefire_resource._types import Sampler
+from hirefire_resource._types import Sampler, SampleValue
 from hirefire_resource.configuration import Configuration
 from hirefire_resource.hirefire import HireFire
+from hirefire_resource.source.job_queue import JobQueue
 
 
 def _unwrap_classmethod(fn):
@@ -35,6 +40,21 @@ def test_dyno_has_inline_parameter_and_return_annotations():
     hints = inspect.get_annotations(Configuration.dyno)
     assert hints["name"] is str
     assert hints["sampler"] == Sampler | None
+    assert hints["return"] is None
+
+
+def test_sampler_and_job_queue_accept_decimal_and_fraction():
+    allowed = set(get_args(SampleValue))
+    assert {float, Decimal, Fraction, str} <= allowed
+    hints = inspect.get_annotations(JobQueue.sample)
+    assert hints["return"] == SampleValue
+
+
+def test_configuration_logger_setter_accepts_none():
+    setter = Configuration.logger.fset
+    assert setter is not None
+    hints = inspect.get_annotations(setter)
+    assert hints["value"] == logging.Logger | None
     assert hints["return"] is None
 
 
