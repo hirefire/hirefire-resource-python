@@ -243,6 +243,10 @@ def test_a_start_in_a_forked_child_drops_what_the_parent_buffered_and_begins_at_
     with freeze_time(at(1000)) as clock:
         assert dispatcher.start()
         wait_until(lambda: len(bodies) == 1)
+        parent_session = dispatcher._session
+        assert parent_session is not None
+        parent_session.halt()
+        assert parent_session.join(5)
         HireFire.configuration.buffer.sample("web", "rqt", 7)
         with patch("os.getpid", return_value=os.getpid() + 1):
             clock.move_to(at(1030))
@@ -649,16 +653,19 @@ def test_stop_leaves_the_dispatcher_ready_to_start_again_when_the_final_flush_ra
 def test_a_start_while_a_stop_is_in_progress_does_nothing(monkeypatch):
     dispatcher = configure_web_only(monkeypatch)
     stopper = threading.current_thread()
+    first_pass = threading.Event()
     during_stop = []
 
     def submit(_body):
         if threading.current_thread() is stopper:
             during_stop.append(dispatcher.start())
+        else:
+            first_pass.set()
         return answer()
 
-    with ingest(submit):
+    with freeze_time(at(1000)), ingest(submit):
         assert dispatcher.start()
-        time.sleep(0.1)
+        assert first_pass.wait(5)
         HireFire.configuration.buffer.sample("web", "rqt", 5)
         dispatcher.stop()
 
@@ -709,6 +716,7 @@ def test_abandoning_inherited_state_ends_a_loop_of_the_inherited_session_that_st
     monkeypatch,
 ):
     stub_lease()
+    Entry.single_register(Entry.POST, INGEST_URL, status=200)
     dispatcher = configure_web_only(monkeypatch)
     assert dispatcher.start()
     session = dispatcher._session
@@ -814,41 +822,44 @@ def test_stop_resets_cached_request_source_so_token_removal_stops_sampling(
 ):
     monkeypatch.setenv("DYNO", "web.1")
     config = HireFire.configuration
-    config.dispatcher.start()
-    config.sample_request_queue_time(5)
-    config.sample_request_queue_time(6)
-    assert config._request_source is not None
+    with ingest(lambda _body: answer()):
+        config.dispatcher.start()
+        config.sample_request_queue_time(5)
+        config.sample_request_queue_time(6)
+        assert config._request_source is not None
 
-    config.stop_dispatcher(flush=False)
-    assert config._request_source is None
+        config.stop_dispatcher(flush=False)
+        assert config._request_source is None
 
-    monkeypatch.delenv("HIREFIRE_TOKEN", raising=False)
-    assert not config.samples_requests()
-    config.sample_request_queue_time(7)
-    assert not config.dispatcher.running()
-    assert config.buffer.flush() == {}
+        monkeypatch.delenv("HIREFIRE_TOKEN", raising=False)
+        assert not config.samples_requests()
+        config.sample_request_queue_time(7)
+        assert not config.dispatcher.running()
+        assert config.buffer.flush() == {}
 
 
 def test_stop_resets_cached_request_source_so_identity_change_takes_effect(
     monkeypatch,
 ):
     monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "api")
+    monkeypatch.setattr(Session, "report", lambda _self: None)
     config = HireFire.configuration
-    config.dispatcher.start()
-    config.sample_request_queue_time(5)
-    config.sample_request_queue_time(6)
-    assert config._request_source is not None
-    assert config._request_source.name == "api"
+    with ingest(lambda _body: answer()):
+        config.dispatcher.start()
+        config.sample_request_queue_time(5)
+        config.sample_request_queue_time(6)
+        assert config._request_source is not None
+        assert config._request_source.name == "api"
 
-    config.stop_dispatcher(flush=False)
-    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "admin")
-    config.sample_request_queue_time(7)
-    config.sample_request_queue_time(8)
+        config.stop_dispatcher(flush=False)
+        monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "admin")
+        config.sample_request_queue_time(7)
+        config.sample_request_queue_time(8)
 
-    assert config._request_source is not None
-    assert config._request_source.name == "admin"
-    assert "admin" in config.buffer.flush()
-    config.stop_dispatcher(flush=False)
+        assert config._request_source is not None
+        assert config._request_source.name == "admin"
+        assert "admin" in config.buffer.flush()
+        config.stop_dispatcher(flush=False)
 
 
 def test_concurrent_request_during_dispatcher_stop_does_not_leave_request_source_cached(
@@ -856,28 +867,31 @@ def test_concurrent_request_during_dispatcher_stop_does_not_leave_request_source
 ):
     monkeypatch.setenv("DYNO", "web.1")
     config = HireFire.configuration
-    config.dispatcher.start()
-    config.sample_request_queue_time(5)
-    config.sample_request_queue_time(6)
-    active_session = config.dispatcher._session
-    join_entered = threading.Event()
-    release_join = threading.Event()
-    original_join = active_session.join
+    with ingest(lambda _body: answer()):
+        config.dispatcher.start()
+        config.sample_request_queue_time(5)
+        config.sample_request_queue_time(6)
+        active_session = config.dispatcher._session
+        join_entered = threading.Event()
+        release_join = threading.Event()
+        original_join = active_session.join
 
-    def slow_join(timeout):
-        join_entered.set()
-        release_join.wait(5)
-        return original_join(timeout)
+        def slow_join(timeout):
+            join_entered.set()
+            release_join.wait(5)
+            return original_join(timeout)
 
-    monkeypatch.setattr(active_session, "join", slow_join)
-    stopper = threading.Thread(target=config.stop_dispatcher, kwargs={"flush": True})
-    stopper.start()
-    assert join_entered.wait(5)
+        monkeypatch.setattr(active_session, "join", slow_join)
+        stopper = threading.Thread(
+            target=config.stop_dispatcher, kwargs={"flush": True}
+        )
+        stopper.start()
+        assert join_entered.wait(5)
 
-    try:
-        config.sample_request_queue_time(9)
-    finally:
-        release_join.set()
-        stopper.join(5)
+        try:
+            config.sample_request_queue_time(9)
+        finally:
+            release_join.set()
+            stopper.join(5)
 
     assert config._request_source is None

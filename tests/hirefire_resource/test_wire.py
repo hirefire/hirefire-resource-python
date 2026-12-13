@@ -9,7 +9,7 @@ from fractions import Fraction
 
 import pytest
 
-from hirefire_resource import HireFire
+from hirefire_resource import HireFire, plan
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.middleware.wsgi.flask import HireFireMiddleware
 from hirefire_resource.version import VERSION
@@ -122,6 +122,7 @@ def test_an_idle_web_process_reports_the_current_second_as_empty(
 
 
 def test_a_process_reports_its_cpu_use_under_its_name(wire, monkeypatch):
+    monkeypatch.setattr(plan, "any_library_loaded", lambda: False)
     monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "clock")
 
     HireFire.boot()
@@ -257,6 +258,7 @@ def test_a_process_that_is_not_granted_the_lease_reports_no_job_metrics(
 def test_a_process_without_a_sampler_or_a_job_library_does_not_ask_for_the_lease(
     wire, monkeypatch, frozen_clock
 ):
+    monkeypatch.setattr(plan, "any_library_loaded", lambda: False)
     monkeypatch.setenv("DYNO", "web.1")
 
     HireFire.boot()

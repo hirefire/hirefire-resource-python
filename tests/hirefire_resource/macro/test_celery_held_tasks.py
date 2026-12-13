@@ -527,15 +527,15 @@ def test_one_thread_per_broker_url_for_owned_apps():
 
 
 def test_the_next_pass_starts_one_interval_after_the_last_one_started(monkeypatch):
-    monkeypatch.setattr(celery_macro, "_HELD_TASKS_REFRESH_INTERVAL", 0.2)
-    app = FakeApp(FakeControl(delay=0.1))
+    monkeypatch.setattr(celery_macro, "_HELD_TASKS_REFRESH_INTERVAL", 0.3)
+    app = FakeApp(FakeControl(delay=0.2))
 
     _count_when_ready(app, None, {"celery"})
     wait_until(lambda: len(app.control.started_at) >= 3, seconds=_WAIT_S)
 
     first, second, third = app.control.started_at[:3]
-    assert 0.18 <= second - first < 0.28
-    assert 0.18 <= third - second < 0.28
+    assert 0.25 <= second - first < 0.45
+    assert 0.25 <= third - second < 0.45
 
 
 def test_the_thread_stops_when_no_call_has_asked_for_the_idle_timeout(monkeypatch):

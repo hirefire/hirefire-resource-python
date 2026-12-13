@@ -593,6 +593,7 @@ def test_a_forked_child_does_not_keep_waiting_for_the_children_its_parent_waited
 
     def child():
         waiting = HireFire._handed_over
+        os.waitid = lambda *_args: None
         HireFire.after_fork_in_parent()
         return [waiting, len(handoff_threads())]
 

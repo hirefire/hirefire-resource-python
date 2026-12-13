@@ -52,7 +52,8 @@ def clear_redis():
         client.close()
 
 
-def test_job_queue_latency_default_redis_url():
+def test_job_queue_latency_default_redis_url(monkeypatch):
+    monkeypatch.setenv("REDIS_URL", redis_url)
     assert job_queue_latency("test_default_redis_url") == 0
 
 
@@ -116,7 +117,8 @@ async def test_async_job_queue_latency():
     assert await async_job_queue_latency("critical", redis_url=redis_url) == 0.0
 
 
-def test_job_queue_size_default_redis_url():
+def test_job_queue_size_default_redis_url(monkeypatch):
+    monkeypatch.setenv("REDIS_URL", redis_url)
     assert job_queue_size("test_default_redis_url") == 0
 
 
@@ -712,7 +714,8 @@ def test_every_name_that_the_macro_declares_public_exists():
     assert missing_public_names(macro) == []
 
 
-def test_job_queue_working_default_redis_url():
+def test_job_queue_working_default_redis_url(monkeypatch):
+    monkeypatch.setenv("REDIS_URL", redis_url)
     assert job_queue_working("test_default_redis_url") == 0
 
 

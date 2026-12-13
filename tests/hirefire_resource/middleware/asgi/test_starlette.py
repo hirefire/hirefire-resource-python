@@ -84,8 +84,12 @@ async def test_a_request_starts_the_clock_of_its_event_loop_once_the_client_samp
 ):
     monkeypatch.setenv("DYNO", "web.1")
     with patch.object(Dispatcher, "start"):
+        before = int(time.time())
         await client.get("/any")
-        assert HireFire.configuration.requests.open_until() == int(time.time())
+        after = int(time.time())
+        heard = HireFire.configuration.requests.open_until()
+        assert heard is not None
+        assert before <= heard <= after
 
 
 @pytest.mark.asyncio

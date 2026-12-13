@@ -107,11 +107,17 @@ def reset_hirefire(monkeypatch):
 
 
 def _wait_for_loops_to_end():
+    leaked: list[str] = []
     for _ in range(400):
-        names = [thread.name for thread in threading.enumerate()]
-        if not any(name.startswith("hirefire-") for name in names):
+        leaked = [
+            thread.name
+            for thread in threading.enumerate()
+            if thread.name.startswith("hirefire-") and thread.is_alive()
+        ]
+        if not leaked:
             return
         time.sleep(0.005)
+    assert leaked == [], f"leaked hirefire threads: {leaked}"
 
 
 @pytest.fixture(autouse=True)

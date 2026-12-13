@@ -1326,12 +1326,10 @@ def test_seven_sample_waves_of_a_full_plan_with_the_longest_names_ship_in_one_pa
 
 
 @mocketize
-def test_encode_omits_invalid_non_rqt_values(monkeypatch, session):
-    stub_lease(granted=True)
+def test_encode_omits_invalid_non_rqt_values(monkeypatch, session, caplog):
     bodies = capture_ingest_bodies()
     limit = payload.METRIC_VALUE_LIMIT
     configure_web_only(monkeypatch)
-    HireFire.configuration.dyno("worker", lambda: 1)
     with freeze_time(at(1000)):
         buffer = HireFire.configuration.buffer
         with buffer._mutex:
@@ -1358,6 +1356,11 @@ def test_encode_omits_invalid_non_rqt_values(monkeypatch, session):
     assert jql.get("995") == 4.5
     assert "1000" not in cpu
     assert cpu.get("999") == 12.0
+    errors = log_messages(caplog, logging.ERROR)
+    assert errors == [
+        '[HireFire] Omitting jql seconds of "worker": a value is out of range.',
+        '[HireFire] Omitting cpu seconds of "worker": a value is out of range.',
+    ]
 
 
 @mocketize
@@ -1634,7 +1637,8 @@ def test_a_process_without_the_lease_runs_one_dispatch_loop_one_lease_loop_and_n
 
     with patch.object(plan, "release_macros") as release:
         assert dispatcher.start()
-        time.sleep(0.15)
+        wait_until(lambda: lease_requests() >= 1)
+        wait_until(lambda: len(loop_threads("hirefire-lease")) == 1)
 
         assert len(loop_threads("hirefire-dispatch")) == 1
         assert len(loop_threads("hirefire-lease")) == 1
@@ -1911,11 +1915,26 @@ def test_a_web_process_that_has_not_served_a_request_sends_nothing_before_its_pr
     stub_lease()
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
     monkeypatch.setattr(Session, "PREFORK_WAIT", 0.3)
+    entered = threading.Event()
+    release = threading.Event()
+    original_pause = Session._pause
+
+    def gated_pause(self, seconds=None):
+        if seconds == Session.PREFORK_WAIT:
+            entered.set()
+            release.wait(5)
+            return
+        original_pause(self, seconds)
+
+    monkeypatch.setattr(Session, "_pause", gated_pause)
     dispatcher = configure_web_and_workers(monkeypatch)
 
-    assert dispatcher.start()
-    time.sleep(0.1)
-    assert request_paths() == []
+    try:
+        assert dispatcher.start()
+        assert entered.wait(5)
+        assert request_paths() == []
+    finally:
+        release.set()
 
     wait_until(lambda: ingest_requests() > 0)
     dispatcher.stop()

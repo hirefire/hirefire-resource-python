@@ -391,6 +391,8 @@ def test_drops_a_negative_request_start():
 def test_the_first_request_of_a_uwsgi_worker_starts_the_dispatcher_its_parent_did_not(
     set_HIREFIRE_TOKEN, monkeypatch
 ):
+    from tests.dispatcher_helpers import answer, ingest
+
     monkeypatch.setenv("DYNO", "web.1")
     uwsgi = SimpleNamespace(worker_id=lambda: 0)
     monkeypatch.setattr(host, "uwsgi", uwsgi)
@@ -398,9 +400,10 @@ def test_the_first_request_of_a_uwsgi_worker_starts_the_dispatcher_its_parent_di
     assert not HireFire.configuration.dispatcher.running()
 
     uwsgi.worker_id = lambda: 1
-    process_request_queue_time(recent_request_start())
-
-    assert HireFire.configuration.dispatcher.running()
+    with ingest(lambda _body: answer()):
+        process_request_queue_time(recent_request_start())
+        assert HireFire.configuration.dispatcher.running()
+        HireFire.configuration.stop_dispatcher(flush=False)
 
 
 def test_a_request_start_with_spaces_around_it_is_read(set_HIREFIRE_TOKEN, monkeypatch):
