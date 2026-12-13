@@ -137,7 +137,7 @@ def test_under_a_django_with_a_root_handler_the_lines_take_its_format():
     assert "HireFire" not in result.stdout
 
 
-def test_a_request_holds_its_slot_while_the_view_runs_it(client):
+def test_a_request_holds_its_slot_while_the_view_runs_it(client, set_HIREFIRE_TOKEN):
     with freeze_time(at(1000)):
         response = client.get("/open")
 
@@ -145,14 +145,34 @@ def test_a_request_holds_its_slot_while_the_view_runs_it(client):
     assert HireFire.configuration.requests.open_until() is None
 
 
-def test_a_request_whose_view_raises_frees_its_slot():
+def test_a_request_skips_slot_tracking_and_wrapping_without_a_token(client):
+    response = client.get("/any")
+    assert response.status_code == 200
+    assert HireFire.configuration._requests is None
+
+    with freeze_time(at(1000)):
+        response = client.get("/open")
+
+    assert response.content.decode("utf-8") == "None"
+
+    stream_response = StreamingHttpResponse(iter([b"a", b"b"]))
+    original_close = stream_response.close
+    middleware = HireFireMiddleware(lambda request: stream_response)
+    returned = middleware(RequestFactory().get("/stream"))
+    assert returned is stream_response
+    assert returned.close == original_close
+
+
+def test_a_request_whose_view_raises_frees_its_slot(set_HIREFIRE_TOKEN):
     with pytest.raises(RuntimeError):
         Client(raise_request_exception=True).get("/boom")
 
     assert HireFire.configuration.requests.open_until() is None
 
 
-def test_a_request_of_a_threaded_server_never_holds_its_process(client):
+def test_a_request_of_a_threaded_server_never_holds_its_process(
+    client, set_HIREFIRE_TOKEN
+):
     response = client.get("/open", **{"wsgi.multithread": True})
 
     assert response.content.decode("utf-8") == "None"
@@ -167,7 +187,7 @@ def _open_until():
     return HireFire.configuration.requests.open_until()
 
 
-def test_a_streaming_response_holds_its_slot_until_it_is_closed():
+def test_a_streaming_response_holds_its_slot_until_it_is_closed(set_HIREFIRE_TOKEN):
     with freeze_time(at(1000)):
         response = _served("/stream")
 
@@ -180,7 +200,9 @@ def test_a_streaming_response_holds_its_slot_until_it_is_closed():
     assert _open_until() is None
 
 
-def test_a_streaming_response_closed_twice_frees_its_slot_once(monkeypatch):
+def test_a_streaming_response_closed_twice_frees_its_slot_once(
+    monkeypatch, set_HIREFIRE_TOKEN
+):
     finished = []
     monkeypatch.setattr(Requests, "finish", lambda requests: finished.append(1))
     response = _served("/stream")
@@ -191,7 +213,9 @@ def test_a_streaming_response_closed_twice_frees_its_slot_once(monkeypatch):
     assert finished == [1]
 
 
-def test_a_file_response_is_sent_through_the_file_wrapper_and_holds_its_slot_until_it_is_closed():
+def test_a_file_response_is_sent_through_the_file_wrapper_and_holds_its_slot_until_it_is_closed(
+    set_HIREFIRE_TOKEN,
+):
     with freeze_time(at(1000)):
         response = _served("/file", **{"wsgi.file_wrapper": FileWrapper})
 
@@ -203,7 +227,9 @@ def test_a_file_response_is_sent_through_the_file_wrapper_and_holds_its_slot_unt
     assert _open_until() is None
 
 
-def test_a_plain_response_frees_its_slot_when_the_view_returns_and_can_be_pickled():
+def test_a_plain_response_frees_its_slot_when_the_view_returns_and_can_be_pickled(
+    set_HIREFIRE_TOKEN,
+):
     middleware = HireFireMiddleware(lambda request: HttpResponse("plain"))
 
     response = middleware(RequestFactory().get("/"))
@@ -224,7 +250,7 @@ class _ClosingBody:
 
 
 def test_a_streaming_response_closes_what_the_view_returned_before_it_frees_its_slot(
-    monkeypatch,
+    monkeypatch, set_HIREFIRE_TOKEN
 ):
     body = _ClosingBody()
     closed_at_finish = []
@@ -239,7 +265,9 @@ def test_a_streaming_response_closes_what_the_view_returned_before_it_frees_its_
     assert closed_at_finish == [True]
 
 
-def test_a_response_without_a_streaming_attribute_frees_its_slot_when_the_view_returns():
+def test_a_response_without_a_streaming_attribute_frees_its_slot_when_the_view_returns(
+    set_HIREFIRE_TOKEN,
+):
     class Plain:
         pass
 
@@ -249,6 +277,96 @@ def test_a_response_without_a_streaming_attribute_frees_its_slot_when_the_view_r
 
     assert isinstance(response, Plain)
     assert _open_until() is None
+
+
+def test_a_slotted_streaming_response_logs_once_and_frees_its_slot(
+    set_HIREFIRE_TOKEN, caplog
+):
+    class SlottedStream:
+        __slots__ = ("streaming",)
+
+        def __init__(self):
+            self.streaming = True
+
+        @property
+        def close(self):
+            return lambda: None
+
+    middleware = HireFireMiddleware(lambda request: SlottedStream())
+
+    first = middleware(RequestFactory().get("/"))
+    second = middleware(RequestFactory().get("/"))
+
+    assert isinstance(first, SlottedStream)
+    assert isinstance(second, SlottedStream)
+    assert _open_until() is None
+    assert caplog.text.count("[HireFire] Middleware error: AttributeError:") == 1
+
+
+def test_a_streaming_response_whose_close_raises_still_frees_its_slot(
+    set_HIREFIRE_TOKEN,
+):
+    class FailingCloseStream:
+        streaming = True
+
+        def close(self):
+            raise RuntimeError("close boom")
+
+    middleware = HireFireMiddleware(lambda request: FailingCloseStream())
+    with freeze_time(at(1000)):
+        response = middleware(RequestFactory().get("/"))
+
+    assert _open_until() == 1000
+    with pytest.raises(RuntimeError, match="close boom"):
+        response.close()
+    assert _open_until() is None
+
+
+def test_a_streaming_response_with_non_callable_close_frees_its_slot(
+    set_HIREFIRE_TOKEN,
+):
+    class NonCallableCloseStream:
+        streaming = True
+        close = False
+
+    middleware = HireFireMiddleware(lambda request: NonCallableCloseStream())
+    response = middleware(RequestFactory().get("/"))
+
+    response.close()
+
+    assert _open_until() is None
+
+
+def test_bookkeeping_errors_do_not_crash_django_requests_and_app_errors_propagate(
+    set_HIREFIRE_TOKEN, monkeypatch, caplog
+):
+    class BrokenRequest:
+        @property
+        def META(self):
+            raise RuntimeError("meta boom")
+
+    middleware = HireFireMiddleware(lambda request: HttpResponse("ok"))
+    assert middleware(BrokenRequest()).content == b"ok"
+    assert "[HireFire] Middleware error: RuntimeError: meta boom" in caplog.text
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(
+            Requests,
+            "start",
+            lambda _self, _cap: (_ for _ in ()).throw(ValueError("start")),
+        )
+        assert middleware(RequestFactory().get("/")).content == b"ok"
+    assert "[HireFire] Middleware error: ValueError: start" in caplog.text
+
+    monkeypatch.setattr(
+        Requests, "finish", lambda _self: (_ for _ in ()).throw(TypeError("finish"))
+    )
+    raising = HireFireMiddleware(
+        lambda request: (_ for _ in ()).throw(LookupError("view boom"))
+    )
+    with pytest.raises(LookupError, match="view boom"):
+        raising(RequestFactory().get("/"))
+    assert "[HireFire] Middleware error: TypeError: finish" in caplog.text
 
 
 def test_duplicate_django_middleware_measures_once_and_preserves_sync_slot_hold(

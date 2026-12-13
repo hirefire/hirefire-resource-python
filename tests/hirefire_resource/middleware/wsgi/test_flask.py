@@ -140,7 +140,7 @@ def test_under_a_flask_app_with_the_logging_configuration_of_its_documentation_t
     assert "HireFire" not in result.stdout
 
 
-def test_a_request_holds_its_slot_while_the_app_runs_it(client):
+def test_a_request_holds_its_slot_while_the_app_runs_it(client, set_HIREFIRE_TOKEN):
     with freeze_time(at(1000)):
         response = client.get("/open")
 
@@ -149,7 +149,26 @@ def test_a_request_holds_its_slot_while_the_app_runs_it(client):
     assert HireFire.configuration.requests.open_until() is None
 
 
-def test_a_request_whose_app_raises_frees_its_slot():
+def test_a_request_skips_slot_tracking_and_wrapping_without_a_token(client):
+    response = client.get("/any")
+    assert response.status_code == 200
+    response.close()
+    assert HireFire.configuration._requests is None
+
+    with freeze_time(at(1000)):
+        response = client.get("/open")
+
+    assert response.data.decode("utf-8") == "None"
+    response.close()
+
+    stream = _streaming(dict(SINGLE_THREADED), None)
+    result = HireFireMiddleware(lambda environ, start: stream)(
+        dict(SINGLE_THREADED), None
+    )
+    assert result is stream
+
+
+def test_a_request_whose_app_raises_frees_its_slot(set_HIREFIRE_TOKEN):
     def raising(environ, start_response):
         raise RuntimeError("boom")
 
@@ -159,7 +178,7 @@ def test_a_request_whose_app_raises_frees_its_slot():
     assert HireFire.configuration.requests.open_until() is None
 
 
-def test_a_request_of_a_threaded_server_never_holds_its_process():
+def test_a_request_of_a_threaded_server_never_holds_its_process(set_HIREFIRE_TOKEN):
     seen = []
 
     def app(environ, start_response):
@@ -183,7 +202,9 @@ def _streaming(environ, start_response):
     yield b"b"
 
 
-def test_a_streamed_response_holds_its_slot_until_the_server_closes_it():
+def test_a_streamed_response_holds_its_slot_until_the_server_closes_it(
+    set_HIREFIRE_TOKEN,
+):
     with freeze_time(at(1000)):
         result = HireFireMiddleware(_streaming)(dict(SINGLE_THREADED), None)
 
@@ -196,7 +217,9 @@ def test_a_streamed_response_holds_its_slot_until_the_server_closes_it():
     assert _open_until() is None
 
 
-def test_a_streamed_response_closed_twice_frees_its_slot_once(monkeypatch):
+def test_a_streamed_response_closed_twice_frees_its_slot_once(
+    monkeypatch, set_HIREFIRE_TOKEN
+):
     finished = []
     monkeypatch.setattr(Requests, "finish", lambda requests: finished.append(1))
     result = HireFireMiddleware(_streaming)(dict(SINGLE_THREADED), None)
@@ -207,7 +230,7 @@ def test_a_streamed_response_closed_twice_frees_its_slot_once(monkeypatch):
     assert finished == [1]
 
 
-def test_the_close_of_the_app_runs_before_the_slot_is_freed():
+def test_the_close_of_the_app_runs_before_the_slot_is_freed(set_HIREFIRE_TOKEN):
     seen = []
 
     class Body:
@@ -227,7 +250,9 @@ def test_the_close_of_the_app_runs_before_the_slot_is_freed():
     assert _open_until() is None
 
 
-def test_a_streamed_response_without_a_close_frees_its_slot_when_the_server_closes_it():
+def test_a_streamed_response_without_a_close_frees_its_slot_when_the_server_closes_it(
+    set_HIREFIRE_TOKEN,
+):
     class Body:
         def __iter__(self):
             return iter([b"ok"])
@@ -242,8 +267,50 @@ def test_a_streamed_response_without_a_close_frees_its_slot_when_the_server_clos
     assert _open_until() is None
 
 
+def test_a_streamed_response_with_non_callable_close_frees_its_slot(
+    set_HIREFIRE_TOKEN,
+):
+    class Body:
+        close = False
+
+        def __iter__(self):
+            return iter([b"ok"])
+
+    result = HireFireMiddleware(lambda environ, start: Body())(
+        dict(SINGLE_THREADED), None
+    )
+    assert list(result) == [b"ok"]
+
+    result.close()
+
+    assert _open_until() is None
+
+
+def test_a_streamed_response_whose_close_raises_still_frees_its_slot(
+    set_HIREFIRE_TOKEN,
+):
+    class Body:
+        def __iter__(self):
+            return iter([b"ok"])
+
+        def close(self):
+            raise RuntimeError("close boom")
+
+    with freeze_time(at(1000)):
+        result = HireFireMiddleware(lambda environ, start: Body())(
+            dict(SINGLE_THREADED), None
+        )
+
+    assert _open_until() == 1000
+    with pytest.raises(RuntimeError, match="close boom"):
+        result.close()
+    assert _open_until() is None
+
+
 @pytest.mark.parametrize("body", [[b"ok"], (b"ok",)])
-def test_a_list_or_tuple_is_passed_on_and_frees_its_slot_when_the_app_returns(body):
+def test_a_list_or_tuple_is_passed_on_and_frees_its_slot_when_the_app_returns(
+    body, set_HIREFIRE_TOKEN
+):
     result = HireFireMiddleware(lambda environ, start: body)(
         dict(SINGLE_THREADED), None
     )
@@ -252,7 +319,9 @@ def test_a_list_or_tuple_is_passed_on_and_frees_its_slot_when_the_app_returns(bo
     assert _open_until() is None
 
 
-def test_a_body_of_the_file_wrapper_of_the_server_is_passed_on_for_sendfile():
+def test_a_body_of_the_file_wrapper_of_the_server_is_passed_on_for_sendfile(
+    set_HIREFIRE_TOKEN,
+):
     wrapped = FileWrapper(io.BytesIO(b"file"))
     environ = {**SINGLE_THREADED, "wsgi.file_wrapper": FileWrapper}
 
@@ -262,7 +331,7 @@ def test_a_body_of_the_file_wrapper_of_the_server_is_passed_on_for_sendfile():
     assert _open_until() is None
 
 
-def test_a_file_wrapper_that_is_no_class_does_not_stop_the_hold():
+def test_a_file_wrapper_that_is_no_class_does_not_stop_the_hold(set_HIREFIRE_TOKEN):
     environ = {**SINGLE_THREADED, "wsgi.file_wrapper": lambda file, size=8192: file}
 
     result = HireFireMiddleware(_streaming)(environ, None)
@@ -270,6 +339,54 @@ def test_a_file_wrapper_that_is_no_class_does_not_stop_the_hold():
     assert _open_until() is not None
     result.close()
     assert _open_until() is None
+
+
+def test_bookkeeping_errors_do_not_crash_wsgi_requests_and_app_errors_propagate(
+    set_HIREFIRE_TOKEN, monkeypatch, caplog
+):
+    from collections.abc import MutableMapping
+
+    from hirefire_resource.middleware.wsgi import flask as flask_middleware
+
+    class BrokenEnviron(MutableMapping):
+        def __getitem__(self, key):
+            raise KeyError(key)
+
+        def __setitem__(self, key, value):
+            raise RuntimeError("environ boom")
+
+        def __delitem__(self, key):
+            pass
+
+        def __iter__(self):
+            return iter(())
+
+        def __len__(self):
+            return 0
+
+    middleware = HireFireMiddleware(lambda environ, start: [b"ok"])
+    assert middleware(BrokenEnviron(), None) == [b"ok"]
+    assert "[HireFire] Middleware error: RuntimeError: environ boom" in caplog.text
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(
+            flask_middleware,
+            "hold_until_closed",
+            lambda *_args: (_ for _ in ()).throw(ValueError("hold boom")),
+        )
+        assert middleware(dict(SINGLE_THREADED), None) == [b"ok"]
+    assert _open_until() is None
+    assert "[HireFire] Middleware error: ValueError: hold boom" in caplog.text
+
+    monkeypatch.setattr(
+        Requests, "finish", lambda _self: (_ for _ in ()).throw(TypeError("finish"))
+    )
+    raising = HireFireMiddleware(
+        lambda environ, start: (_ for _ in ()).throw(LookupError("app boom"))
+    )
+    with pytest.raises(LookupError, match="app boom"):
+        raising(dict(SINGLE_THREADED), None)
+    assert "[HireFire] Middleware error: TypeError: finish" in caplog.text
 
 
 def test_double_mounted_middleware_measures_once_and_preserves_sync_slot_hold(

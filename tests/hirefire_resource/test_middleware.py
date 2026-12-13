@@ -517,3 +517,71 @@ async def test_scope_without_type_passes_through_without_error():
     await middleware({}, receive, send)
 
     assert calls == [{}]
+
+
+@pytest.mark.asyncio
+async def test_asgi_attend_error_does_not_fail_the_request(
+    set_HIREFIRE_TOKEN, monkeypatch
+):
+    from hirefire_resource.requests import Requests
+
+    calls = []
+
+    async def inner(scope, receive, send):
+        calls.append(scope["type"])
+
+    async def receive():
+        return {}
+
+    async def send(_message):
+        pass
+
+    monkeypatch.setattr(
+        Requests,
+        "attend",
+        lambda _self, _loop: (_ for _ in ()).throw(RuntimeError("no loop")),
+    )
+    middleware = HireFireMiddleware(inner)
+    await middleware({"type": "http", "headers": []}, receive, send)
+
+    assert calls == ["http"]
+
+
+@pytest.mark.asyncio
+async def test_asgi_mark_error_logs_once_and_passes_through(caplog):
+    from collections.abc import MutableMapping
+
+    class BrokenScope(MutableMapping):
+        def __getitem__(self, key):
+            if key == "type":
+                return "http"
+            raise KeyError(key)
+
+        def __setitem__(self, key, value):
+            raise RuntimeError("scope boom")
+
+        def __delitem__(self, key):
+            pass
+
+        def __iter__(self):
+            return iter(("type",))
+
+        def __len__(self):
+            return 1
+
+    calls = []
+
+    async def inner(scope, receive, send):
+        calls.append(scope["type"])
+
+    async def receive():
+        return {}
+
+    async def send(_message):
+        pass
+
+    middleware = HireFireMiddleware(inner)
+    await middleware(BrokenScope(), receive, send)
+
+    assert calls == ["http"]
+    assert "[HireFire] Middleware error: RuntimeError: scope boom" in caplog.text

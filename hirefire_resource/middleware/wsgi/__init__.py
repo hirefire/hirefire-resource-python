@@ -1,13 +1,43 @@
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
-from hirefire_resource import env
+from hirefire_resource import HireFire, env
+from hirefire_resource.middleware import _log_once, mark_measured
+from hirefire_resource.requests import Requests, capacity
 
 
 def request_start_from_environ(environ: Mapping[str, Any]) -> str | None:
     return env.clean(environ.get("HTTP_X_REQUEST_START")) or env.clean(
         environ.get("HTTP_X_QUEUE_START")
     )
+
+
+def mark_request(mapping: object) -> bool:
+    try:
+        return mark_measured(mapping)
+    except Exception as error:
+        _log_once(error)
+        return False
+
+
+def start_request(environ: Mapping[str, Any]) -> Requests | None:
+    try:
+        configuration = HireFire.configuration
+        if not configuration.samples_requests():
+            return None
+        requests = configuration.requests
+        requests.start(capacity(environ))
+        return requests
+    except Exception as error:
+        _log_once(error)
+        return None
+
+
+def finish_request(finish: Callable[[], None]) -> None:
+    try:
+        finish()
+    except Exception as error:
+        _log_once(error)
 
 
 def hold_until_closed(
@@ -36,7 +66,7 @@ class _HeldUntilClosed:
         self._closed = True
         try:
             close = getattr(self._result, "close", None)
-            if close is not None:
+            if callable(close):
                 close()
         finally:
-            self._finish()
+            finish_request(self._finish)

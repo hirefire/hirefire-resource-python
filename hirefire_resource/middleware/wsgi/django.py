@@ -1,9 +1,15 @@
 from typing import Any
 
-from hirefire_resource import HireFire
-from hirefire_resource.middleware import mark_measured, process_request_queue_time
-from hirefire_resource.middleware.wsgi import request_start_from_environ
-from hirefire_resource.requests import capacity
+from hirefire_resource.middleware import (
+    _log_once,
+    mark_measured,
+    process_request_queue_time,
+)
+from hirefire_resource.middleware.wsgi import (
+    finish_request,
+    request_start_from_environ,
+    start_request,
+)
 
 __all__ = ["HireFireMiddleware"]
 
@@ -13,23 +19,40 @@ class HireFireMiddleware:
         self.get_response = get_response
 
     def __call__(self, request: Any) -> Any:
-        if not mark_measured(request.META):
+        meta = _measure_meta(request)
+        if meta is None:
             return self.get_response(request)
-        requests = HireFire.configuration.requests
-        requests.start(capacity(request.META))
+        requests = start_request(meta)
         held = False
         try:
-            process_request_queue_time(
-                extract=request_start_from_environ, source=request.META
-            )
+            process_request_queue_time(extract=request_start_from_environ, source=meta)
             response = self.get_response(request)
-            if getattr(response, "streaming", False):
-                response.close = _closing_then(response.close, requests.finish)
-                held = True
+            if requests is not None:
+                held = _hold_streaming_response(response, requests.finish)
             return response
         finally:
-            if not held:
-                requests.finish()
+            if requests is not None and not held:
+                finish_request(requests.finish)
+
+
+def _measure_meta(request: Any) -> Any:
+    try:
+        meta = request.META
+        return meta if mark_measured(meta) else None
+    except Exception as error:
+        _log_once(error)
+        return None
+
+
+def _hold_streaming_response(response: Any, finish: Any) -> bool:
+    try:
+        if not getattr(response, "streaming", False):
+            return False
+        response.close = _closing_then(getattr(response, "close", None), finish)
+        return True
+    except Exception as error:
+        _log_once(error)
+        return False
 
 
 def _closing_then(close: Any, finish: Any) -> Any:
@@ -41,8 +64,9 @@ def _closing_then(close: Any, finish: Any) -> Any:
             return
         closed = True
         try:
-            close()
+            if callable(close):
+                close()
         finally:
-            finish()
+            finish_request(finish)
 
     return close_then_finish
