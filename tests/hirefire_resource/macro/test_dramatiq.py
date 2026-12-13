@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 import uuid
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import dramatiq
@@ -1430,6 +1430,18 @@ def test_a_message_that_enters_the_main_queue_is_stamped_and_a_delayed_one_is_no
         assert dramatiq_macro.ENQUEUED_AT not in delayed.options
     finally:
         broker.close()
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        SimpleNamespace(options=MappingProxyType({})),
+        SimpleNamespace(options=None),
+        SimpleNamespace(),
+    ],
+)
+def test_enqueue_time_ignores_immutable_or_non_mapping_message_options(message):
+    dramatiq_macro.EnqueueTime().before_enqueue(None, message, None)
 
 
 def test_latency_reads_the_enqueue_time_of_a_message_before_its_first_timestamp():

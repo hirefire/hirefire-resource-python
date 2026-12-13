@@ -69,7 +69,10 @@ except ImportError:
 class EnqueueTime(Middleware):
     def before_enqueue(self, broker: Any, message: Any, delay: Any) -> None:
         if delay is None:
-            message.options[ENQUEUED_AT] = _now_ms()
+            try:
+                message.options[ENQUEUED_AT] = _now_ms()
+            except Exception:
+                pass
 
 
 def _app_broker() -> Any:
