@@ -358,8 +358,9 @@ class Client:
             pass
 
     def _base_url(self) -> ParseResult:
-        url = (env.get("HIREFIRE_DATA_URL") or "").rstrip("/")
-        uri = self._parse_http_url(url or DEFAULT_URL)
+        raw = env.get("HIREFIRE_DATA_URL")
+        url = DEFAULT_URL if raw is None else raw.rstrip("/")
+        uri = self._parse_http_url(url)
         if uri is None:
             raise RequestError(
                 "HIREFIRE_DATA_URL must be an http or https URL with a host."

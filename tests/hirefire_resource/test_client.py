@@ -717,10 +717,8 @@ def test_a_token_that_is_not_printable_ascii_fails_the_request_without_being_nam
 
 
 @mocketize
-@pytest.mark.parametrize("value", ["", "   ", "/", "///"])
-def test_blank_and_slash_only_data_url_falls_back_to_default(
-    value, set_HIREFIRE_TOKEN, monkeypatch
-):
+@pytest.mark.parametrize("value", ["", "   "])
+def test_blank_data_url_falls_back_to_default(value, set_HIREFIRE_TOKEN, monkeypatch):
     monkeypatch.setenv("HIREFIRE_DATA_URL", value)
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
 
@@ -801,6 +799,9 @@ def test_a_plain_http_data_url_on_this_host_and_an_https_url_do_not_warn(
         "https://[::1",
         "https://collector.example.com\nx",
         "https://collect\u00f6r.example.com",
+        "/",
+        "///",
+        "  /  ",
     ],
 )
 def test_a_data_url_that_is_not_an_http_url_with_a_host_fails_the_request_with_a_reason(
