@@ -2,7 +2,7 @@ import math
 import numbers
 import re
 
-from hirefire_resource.log import quote
+from hirefire_resource.log import quote, redact
 
 _TEXT = re.compile(r"[ \t\r\n]*([0-9]+(?:\.[0-9]+)?)[ \t\r\n]*")
 
@@ -39,7 +39,7 @@ def _parse(text: str) -> int | float | None:
 def format_sample_value(value: object) -> str:
     try:
         text = type(value).__name__
-        preview = str(value)
+        preview = redact(str(value))
         encoded = preview.encode("utf-8")
         if len(encoded) > 64:
             preview = encoded[:64].decode("utf-8", "replace") + "…"

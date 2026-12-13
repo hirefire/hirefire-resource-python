@@ -22,7 +22,7 @@ def redact(text: str) -> str:
 
 
 def address(url: str) -> str:
-    return _QUERY.sub("", _on_one_line(redact(url)))
+    return _QUERY.sub("", on_one_line(redact(url)))
 
 
 def _hide_credentials(run: re.Match[str]) -> str:
@@ -42,18 +42,18 @@ def _hide_credentials(run: re.Match[str]) -> str:
 
 def quote(value: object) -> str:
     if isinstance(value, str):
-        return _on_one_line(json.dumps(value, ensure_ascii=False))
-    return repr(value)
+        return on_one_line(json.dumps(value, ensure_ascii=False))
+    return on_one_line(repr(value))
 
 
 def format_error(error: BaseException) -> str:
     try:
-        return _on_one_line(redact(f"{type(error).__name__}: {error}"))
+        return on_one_line(redact(f"{type(error).__name__}: {error}"))
     except Exception:
         return f"an error that cannot be shown ({type(error).__name__})"
 
 
-def _on_one_line(text: str) -> str:
+def on_one_line(text: str) -> str:
     return "".join(
         char if char.isprintable() else char.encode("unicode_escape").decode()
         for char in text

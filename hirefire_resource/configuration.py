@@ -258,8 +258,8 @@ class Configuration:
             "warning",
             "heroku_conflict",
             lambda: (
-                f"[HireFire] HIREFIRE_SERVICE_NAME ({identity.explicit()}) does not "
-                f"match the Heroku DYNO prefix ({identity.heroku_dyno()}). Heroku "
+                f"[HireFire] HIREFIRE_SERVICE_NAME ({quote(identity.explicit())}) does not "
+                f"match the Heroku DYNO prefix ({quote(identity.heroku_dyno())}). Heroku "
                 "config vars are app-wide, so this makes every dyno identify as the "
                 "same name. Set it inline per process in the Procfile, or unset it "
                 "to use automatic detection."

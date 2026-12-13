@@ -4,7 +4,7 @@ import time
 from collections.abc import Callable
 from typing import Any, TypeVar
 
-from hirefire_resource.log import quote, safe_log
+from hirefire_resource.log import on_one_line, quote, safe_log
 
 T = TypeVar("T")
 
@@ -60,12 +60,13 @@ class Probe:
             f"ops={len(payload['ops'])}",
         )
         for op in payload["ops"]:
-            queues = ",".join(str(q) for q in op.get("queues") or [])
+            queues = on_one_line(",".join(str(q) for q in op.get("queues") or []))
+            strategy = on_one_line(str(op.get("strategy") or ""))
             safe_log(
                 logger,
                 "info",
                 f"[HireFire] sample adapter={quote(op.get('adapter'))} "
-                f"strategy={op.get('strategy')} queues={queues} ms={op.get('ms')}",
+                f"strategy={strategy} queues={queues} ms={op.get('ms')}",
             )
 
     def _elapsed_ms(self, from_time: float) -> float:

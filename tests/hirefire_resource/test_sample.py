@@ -122,3 +122,12 @@ def test_a_value_that_cannot_be_printed_is_named_by_its_type_alone():
             raise RuntimeError("no text")
 
     assert format_sample_value(Unprintable()) == "Unprintable"
+
+
+def test_a_rejected_value_redacts_url_credentials_before_truncation():
+    secret = "s" * 80
+    shown = format_sample_value(f"redis://user:{secret}@host:6379/0?password=pw")
+
+    assert secret not in shown
+    assert "pw" not in shown
+    assert shown == 'str("redis://***@host:6379/0?***")'

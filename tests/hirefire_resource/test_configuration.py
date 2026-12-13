@@ -339,6 +339,20 @@ def test_heroku_config_var_conflict_warned_only_once(config, monkeypatch, caplog
     assert caplog.text.count("app-wide") == 1
 
 
+def test_heroku_config_var_conflict_warning_quotes_and_keeps_names_on_one_line(
+    config, monkeypatch, caplog
+):
+    monkeypatch.setenv("DYNO", "worker\nforged.1")
+    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web\r\nforged")
+    config.active_cpu_sources()
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == 1
+    assert "\n" not in messages[0]
+    assert "\r" not in messages[0]
+    assert '"web\\r\\nforged"' in messages[0]
+    assert '"worker\\nforged"' in messages[0]
+
+
 def test_a_handover_applies_only_to_a_platform_web_process_that_has_not_served_a_request(
     config, monkeypatch
 ):

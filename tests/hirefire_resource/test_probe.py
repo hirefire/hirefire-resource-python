@@ -192,6 +192,26 @@ def test_log_writes_wave_and_per_op_lines(caplog):
     assert "ms=4.5" in text
 
 
+def test_log_keeps_strategy_and_queues_on_one_line(caplog):
+    probe = Probe.start()
+    probe.record(
+        {
+            "adapter": "celery",
+            "strategy": "jql\nforged",
+            "queues": ["default\r\nforged"],
+        },
+        1.0,
+    )
+    logger = logging.getLogger("hirefire_probe_test_escape")
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        probe.log_to(logger)
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert all("\n" not in message and "\r" not in message for message in messages)
+    assert "strategy=jql\\nforged" in messages[1]
+    assert "queues=default\\r\\nforged" in messages[1]
+
+
 def test_record_returns_the_probe():
     probe = Probe.start()
 

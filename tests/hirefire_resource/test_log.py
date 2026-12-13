@@ -284,6 +284,14 @@ def test_quote_puts_a_text_in_double_quotes_on_one_line_and_leaves_another_value
     assert quote(value) == expected
 
 
+def test_quote_keeps_non_string_repr_on_one_line():
+    class Multiline:
+        def __repr__(self):
+            return "bad\r\n[HireFire] forged\u2028line"
+
+    assert quote(Multiline()) == "bad\\r\\n[HireFire] forged\\u2028line"
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
