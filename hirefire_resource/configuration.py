@@ -185,7 +185,11 @@ class Configuration:
         name = identity.resolve()
         if name is None:
             return None
-        if len(name.encode("utf-8")) <= identity.MAX_NAME_BYTES:
+        try:
+            byte_len = len(name.encode("utf-8"))
+        except UnicodeEncodeError:
+            return None
+        if byte_len <= identity.MAX_NAME_BYTES:
             return name
         self._warn_identity_name_too_long_once(name)
         return None

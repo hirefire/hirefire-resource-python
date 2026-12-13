@@ -1,4 +1,5 @@
 import logging
+import os
 
 import pytest
 
@@ -223,6 +224,16 @@ def test_soft_identity_over_max_bytes_disables_http_and_cpu_and_warns_once(
     config.http_source()
     config.active_cpu_sources()
     assert caplog.text.count("exceeds 128 bytes") == 1
+
+
+def test_soft_identity_with_lone_surrogate_is_treated_as_unresolved(
+    config, monkeypatch
+):
+    monkeypatch.setattr(os, "environ", {"HIREFIRE_SERVICE_NAME": "web\ud800"})
+
+    assert config.soft_identity() is None
+    assert config.http_source() is None
+    assert config.active_cpu_sources() == []
 
 
 def test_rqt_enabled_for_heroku_web_process_without_explicit_web(config, monkeypatch):
