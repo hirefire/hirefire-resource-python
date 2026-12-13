@@ -37,7 +37,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Polling endpoints `GET /hirefire/:token/info` and `GET /hirefire`.
 - Support for Python 3.9 and 3.10 (`requires-python` is now `>=3.11`) and Django 3.
-- Internal modules and attributes that 1.x left public (`hirefire_resource.web`, `hirefire_resource.worker`, `config.web`, `config.workers`, and internal middleware helpers).
 
 ### Fixed
 
