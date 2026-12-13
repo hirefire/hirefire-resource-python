@@ -332,11 +332,16 @@ class Session:
 
         if response.too_large():
             self._drop_oversized_payload(body, watermark, trace, server=True)
+            self._dispatch_failures.recovered()
+        elif response.unauthorized():
+            self._last_rqt_second = watermark
+            self._clear_trace(trace)
+            self._dispatch_failures.reset()
         else:
             self._last_rqt_second = watermark
             self._clear_trace(trace)
             self._payload_drops.recovered()
-        self._dispatch_failures.recovered()
+            self._dispatch_failures.recovered()
 
     def _repopulate_rqt(self, data: Series) -> None:
         for name, strategies in data.items():

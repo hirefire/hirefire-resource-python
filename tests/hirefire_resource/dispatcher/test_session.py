@@ -1658,6 +1658,34 @@ def test_a_rejected_token_and_a_rejected_payload_do_not_lengthen_the_interval(
 
 
 @mocketize
+def test_unauthorized_after_dispatch_failures_resets_backoff_without_logging_recovery(
+    monkeypatch, caplog, session
+):
+    stub_lease()
+    ingest_statuses(500, 500, 401, 200)
+    configure_web_only(monkeypatch)
+
+    assert attempts(session, range(1000, 1009)) == [1000, 1002, 1006, 1007, 1008]
+    assert "Dispatch recovered" not in caplog.text
+
+
+@mocketize
+def test_unauthorized_after_payload_drops_does_not_log_recovery_until_success(
+    monkeypatch, caplog, session
+):
+    stub_lease()
+    ingest_statuses(413, 413, 401, 200)
+    configure_web_only(monkeypatch)
+
+    assert attempts(session, range(1000, 1003)) == [1000, 1001, 1002]
+    assert "Metrics payload recovered" not in caplog.text
+    assert "Dispatch recovered" not in caplog.text
+
+    assert attempts(session, range(1003, 1004)) == [1003]
+    assert caplog.text.count("Metrics payload recovered after 2 failed attempts.") == 1
+
+
+@mocketize
 def test_a_process_without_the_lease_runs_one_dispatch_loop_one_lease_loop_and_no_sample_loop(
     monkeypatch,
 ):

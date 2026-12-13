@@ -100,6 +100,22 @@ def test_the_first_failure_after_a_recovery_is_logged_at_once(failures, caplog):
     ]
 
 
+def test_reset_clears_count_and_throttle_without_logging_recovery(failures, caplog):
+    with freeze_time(at(1000)):
+        failures.failed(RuntimeError("down"))
+        failures.failed(RuntimeError("down"))
+        failures.reset()
+        assert failures.count == 0
+        assert len(lines(caplog)) == 1
+
+        failures.failed(RuntimeError("down again"))
+
+    assert [message for _level, message in lines(caplog)] == [
+        "[HireFire] Dispatch error: RuntimeError: down",
+        "[HireFire] Dispatch error: RuntimeError: down again",
+    ]
+
+
 def test_an_event_that_is_not_an_error_is_recorded_with_its_own_text(failures, caplog):
     failures.record("Dropped metrics payload: 140000 bytes.")
 

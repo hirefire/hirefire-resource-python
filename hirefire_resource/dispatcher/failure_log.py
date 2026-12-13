@@ -34,6 +34,9 @@ class FailureLog:
             self._log(
                 "info", f"{self._label} recovered after {self.count} failed attempts."
             )
+        self.reset()
+
+    def reset(self) -> None:
         self.count = 0
         self._logged_at = None
 
