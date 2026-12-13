@@ -29,6 +29,15 @@ def test_a_number_of_zero_or_more_is_a_sample_of_the_type_the_wire_takes(
     assert type(sample) is type(expected)
 
 
+@pytest.mark.parametrize("value", [-0.0, Decimal("-0.0")])
+def test_negative_zero_is_normalized_to_positive_zero(value):
+    sample = coerce_sample(value)
+
+    assert sample == 0.0
+    assert type(sample) is float
+    assert math.copysign(1.0, sample) == 1.0
+
+
 @pytest.mark.parametrize(
     "value",
     [

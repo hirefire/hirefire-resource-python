@@ -19,7 +19,9 @@ def coerce_sample(value: object) -> int | float | None:
         number = float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError, OverflowError):
         return None
-    return number if math.isfinite(number) and number >= 0 else None
+    if not math.isfinite(number) or number < 0:
+        return None
+    return 0.0 if number == 0 else number
 
 
 def _parse(text: str) -> int | float | None:
