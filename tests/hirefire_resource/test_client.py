@@ -336,6 +336,47 @@ def test_a_host_that_does_not_resolve_is_a_network_error(
     assert str(failure.value) == "Network error (gaierror: name resolution failed)."
 
 
+@pytest.mark.parametrize("url", ["https://host..com", f"https://{'a' * 64}.com"])
+def test_an_invalid_idna_hostname_is_a_network_error(
+    url, client, set_HIREFIRE_TOKEN, monkeypatch
+):
+    calls = []
+
+    def encode_idna(host, *_args, **_kwargs):
+        calls.append(host)
+        host.encode("idna")
+        pytest.fail("expected IDNA encoding to fail")
+
+    monkeypatch.setenv("HIREFIRE_DATA_URL", url)
+    monkeypatch.setattr(socket, "getaddrinfo", encode_idna)
+
+    with pytest.raises(RequestError) as failure:
+        client.submit_samples(PAYLOAD)
+
+    assert "Network error (UnicodeEncodeError:" in str(failure.value)
+    assert len(calls) == 1
+    assert client._connection is None
+
+
+def test_unicode_error_on_a_kept_connection_is_wrapped_without_retrying(
+    server, client, monkeypatch
+):
+    client.submit_samples("[]")
+    kept = client._connection
+
+    def raise_unicode_error():
+        raise UnicodeError("invalid label")
+
+    monkeypatch.setattr(kept, "getresponse", raise_unicode_error)
+
+    with pytest.raises(RequestError) as failure:
+        client.submit_samples("[]")
+
+    assert str(failure.value) == "Network error (UnicodeError: invalid label)."
+    assert server.accepted == 1
+    assert client._connection is None
+
+
 def test_a_host_without_an_address_is_a_network_error(
     client, set_HIREFIRE_TOKEN, monkeypatch
 ):

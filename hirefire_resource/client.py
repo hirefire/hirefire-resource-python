@@ -218,7 +218,7 @@ class Client:
                 )
             except TimeoutError:
                 raise
-            except (http.client.HTTPException, OSError) as error:
+            except (http.client.HTTPException, OSError, UnicodeError) as error:
                 self._reset_connection()
                 if reused and isinstance(error, STALE_CONNECTION_ERRORS):
                     continue
