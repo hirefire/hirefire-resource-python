@@ -26,6 +26,11 @@ def any_library_loaded() -> bool:
 def load_macro(adapter: str) -> Any:
     if adapter not in sys.modules:
         return None
+    loaded = sys.modules.get(ADAPTERS[adapter])
+    if loaded is not None and not getattr(
+        getattr(loaded, "__spec__", None), "_initializing", False
+    ):
+        return loaded
     if adapter not in _import_errors:
         try:
             with fork_guard.held():
@@ -59,7 +64,10 @@ def around_job_queue_sample(logger: object) -> Iterator[None]:
 
 def reinit_macros_after_fork(logger: object) -> None:
     _each_macro(
-        logger, "reinit_after_fork", lambda _name, macro: macro.reinit_after_fork()
+        logger,
+        "reinit_after_fork",
+        lambda _name, macro: macro.reinit_after_fork(),
+        imported_only=True,
     )
 
 

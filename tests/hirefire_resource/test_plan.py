@@ -232,6 +232,61 @@ def test_an_end_hook_that_raises_is_logged_and_the_others_still_run(
 
 
 @pytest.mark.parametrize("host", HOSTS)
+def test_reinit_after_fork_imports_no_macro_of_a_library_that_the_host_has_loaded(
+    monkeypatch, host
+):
+    imported = []
+    monkeypatch.setitem(sys.modules, host, object())
+    monkeypatch.delitem(sys.modules, plan.ADAPTERS[host], raising=False)
+    monkeypatch.setattr(
+        plan, "importlib", SimpleNamespace(import_module=imported.append)
+    )
+
+    plan.reinit_macros_after_fork(logger())
+
+    assert imported == []
+    assert plan.ADAPTERS[host] not in sys.modules
+
+
+def test_load_macro_returns_an_already_imported_macro_without_acquiring_fork_guard(
+    monkeypatch,
+):
+    macro = fake_macro()
+    monkeypatch.setitem(sys.modules, "celery", object())
+    monkeypatch.setitem(sys.modules, plan.ADAPTERS["celery"], macro)
+
+    def fail_guard():
+        raise AssertionError("fork_guard.held() should not be acquired")
+
+    monkeypatch.setattr(plan.fork_guard, "held", fail_guard)
+
+    assert plan.load_macro("celery") is macro
+
+
+def test_load_macro_waits_for_an_initializing_module_under_fork_guard(monkeypatch):
+    initializing = SimpleNamespace(__spec__=SimpleNamespace(_initializing=True))
+    ready = fake_macro()
+    guarded = []
+    monkeypatch.setitem(sys.modules, "celery", object())
+    monkeypatch.setitem(sys.modules, plan.ADAPTERS["celery"], initializing)
+
+    class Guard:
+        def __enter__(self):
+            guarded.append(True)
+
+        def __exit__(self, *_exc):
+            pass
+
+    monkeypatch.setattr(plan.fork_guard, "held", Guard)
+    monkeypatch.setattr(
+        plan, "importlib", SimpleNamespace(import_module=lambda _name: ready)
+    )
+
+    assert plan.load_macro("celery") is ready
+    assert guarded == [True]
+
+
+@pytest.mark.parametrize("host", HOSTS)
 def test_a_release_imports_no_macro_of_a_library_that_the_host_has_loaded(
     monkeypatch, host
 ):
