@@ -548,6 +548,50 @@ def test_an_adapter_sample_that_returns_after_the_round_ended_is_not_recorded(
     assert sampled(config) == {}
 
 
+def test_working_sampler_is_not_called_when_round_ends_during_main_sample(
+    config, sampler, load_macros
+):
+    alive = [True]
+    working_called = []
+
+    def main_sample(*_queues, **_options):
+        alive[0] = False
+        return 4
+
+    def working_sample(*_queues, **_options):
+        working_called.append(True)
+        return 3
+
+    load_macros(rq=working_macro(size=main_sample, working=working_sample))
+
+    sampler.round([{**RQ_SIZE, "strategy": "jql"}], lambda: alive[0])
+
+    assert working_called == []
+    assert sampled(config) == {}
+
+
+def test_working_sampler_is_not_called_when_round_ends_during_raising_main_sample(
+    config, sampler, load_macros
+):
+    alive = [True]
+    working_called = []
+
+    def failing_sample(*_queues, **_options):
+        alive[0] = False
+        raise RuntimeError("timed out")
+
+    def working_sample(*_queues, **_options):
+        working_called.append(True)
+        return 3
+
+    load_macros(rq=working_macro(size=failing_sample, working=working_sample))
+
+    sampler.round([{**RQ_SIZE, "strategy": "jql"}], lambda: alive[0])
+
+    assert working_called == []
+    assert sampled(config) == {}
+
+
 def test_a_hook_that_raises_while_an_entry_is_read_is_logged_for_that_entry(
     config, sampler, load_macros, caplog
 ):

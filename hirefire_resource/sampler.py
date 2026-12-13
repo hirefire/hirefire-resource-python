@@ -107,7 +107,7 @@ class Sampler:
             )
 
         self._record("Plan sampler", entry.name, entry.strategy, live, entry.call)
-        if entry.samples_working():
+        if live() and entry.samples_working():
             self._record("Plan working sampler", entry.name, WRK, live, entry.working)
 
     def _record(
