@@ -42,3 +42,8 @@ def test_a_value_is_read_without_its_surrounding_whitespace(monkeypatch):
     monkeypatch.setenv(NAME, "  web \n")
 
     assert env.get(NAME) == "web"
+
+
+def test_clean_replaces_posix_surrogateescape_bytes_consistently_with_get():
+    assert env.clean(" web\udcff\udcc3 ") == "web\ufffd\ufffd"
+    assert env.clean("worker\ud800") == "worker\ud800"

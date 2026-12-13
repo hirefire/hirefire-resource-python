@@ -248,3 +248,13 @@ def test_the_working_count_is_not_sampled_for_a_macro_without_one(load_macros):
     load_macros(rq=fake_macro())
 
     assert not entry(strategy="jql").samples_working()
+
+
+def test_a_queue_name_with_a_lone_surrogate_is_dropped_without_raising(load_macros):
+    load_macros(rq=fake_macro())
+    mixed = entry(queues=["default", "bad\ud800"])
+    only_bad = entry(queues=["bad\ud800"])
+
+    assert mixed.problem is None
+    assert mixed.queues() == ["default"]
+    assert only_bad.problem == "no_valid_queues"

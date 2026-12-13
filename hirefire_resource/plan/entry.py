@@ -137,8 +137,11 @@ class Entry:
             if isinstance(listed, list)
             else []
         )
-        return [
-            name
-            for name in names
-            if name and len(name.encode("utf-8")) <= plan.MAX_QUEUE_NAME_BYTES
-        ]
+        return [name for name in names if name and self._fits_queue_name(name)]
+
+    @staticmethod
+    def _fits_queue_name(name: str) -> bool:
+        try:
+            return len(name.encode("utf-8")) <= plan.MAX_QUEUE_NAME_BYTES
+        except UnicodeEncodeError:
+            return False

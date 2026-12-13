@@ -1376,3 +1376,18 @@ def test_a_plan_entry_with_a_name_of_exactly_the_byte_limit_is_kept():
         lease.request_if_due(hold=lambda _plan: True)
 
     assert [entry["name"] for entry in lease.job_queues] == [name]
+
+
+def test_a_plan_entry_with_a_lone_surrogate_name_is_skipped_without_raising():
+    lease = Lease(HireFire.configuration)
+    body = (
+        '{"job_queues": ['
+        '{"name": "bad\\ud800", "strategy": "jql"}, '
+        '{"name": "worker", "strategy": "jql"}'
+        "]}"
+    )
+
+    with answers(lease_response(body=body)):
+        lease.request_if_due(hold=lambda _plan: True)
+
+    assert [entry["name"] for entry in lease.job_queues] == ["worker"]

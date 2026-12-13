@@ -234,13 +234,20 @@ class Lease:
 
         name = env.clean(entry.get("name"))
         strategy = env.clean(entry.get("strategy"))
-        if not name or not strategy or len(name.encode("utf-8")) > MAX_NAME_BYTES:
+        if not name or not strategy or not self._fits_name_limit(name):
             return None
 
         normalized = {**entry, "name": name, "strategy": strategy}
         if "adapter" in entry:
             normalized["adapter"] = env.clean(entry["adapter"]) or ""
         return normalized
+
+    @staticmethod
+    def _fits_name_limit(name: str) -> bool:
+        try:
+            return len(name.encode("utf-8")) <= MAX_NAME_BYTES
+        except UnicodeEncodeError:
+            return False
 
     @staticmethod
     def _clamp(value: int, bounds: tuple[int, int]) -> int:
