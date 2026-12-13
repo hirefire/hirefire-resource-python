@@ -33,6 +33,7 @@ class Configuration:
         self._always_on_cpu: CPU | None = None
         self._always_on_http: HTTP | None = None
         self._request_source: HTTP | None = None
+        self._request_source_generation = 0
         self._http_active = False
 
     @property
@@ -43,8 +44,10 @@ class Configuration:
 
     @token.setter
     def token(self, value: str | None) -> None:
-        self._token = value
-        self._request_source = None
+        with self._mutex:
+            self._token = value
+            self._request_source = None
+            self._request_source_generation += 1
 
     @property
     def logger(self) -> logging.Logger:
@@ -106,7 +109,9 @@ class Configuration:
             self._dispatcher.stop(flush=flush)
 
     def reset_request_source(self) -> None:
-        self._request_source = None
+        with self._mutex:
+            self._request_source = None
+            self._request_source_generation += 1
 
     def http_name(self) -> str | None:
         return self.soft_identity()
@@ -125,13 +130,25 @@ class Configuration:
     def sample_request_queue_time(self, value: int) -> None:
         source = self._request_source
         if source is None:
+            with self._mutex:
+                generation = self._request_source_generation
             if not self.token or identity.one_off():
                 return
+
             self.mark_http_active()
             source = self.http_source()
-        if source is not None:
+            if source is not None:
+                source.sample(value)
+            if self.dispatcher.start():
+                self.reset_request_source()
+            elif source is not None:
+                with self._mutex:
+                    if self._request_source_generation == generation:
+                        self._request_source = source
+        else:
             source.sample(value)
-        self._request_source = None if self.dispatcher.start() else source
+            if self.dispatcher.start():
+                self.reset_request_source()
 
     def http_source(self) -> HTTP | None:
         name = self.http_name()
@@ -165,7 +182,7 @@ class Configuration:
             self._requests.reinit_after_fork()
         self._always_on_cpu = None
         self._always_on_http = None
-        self._request_source = None
+        self.reset_request_source()
 
     def prefork_web_handoff(self) -> bool:
         return not self._http_active and identity.platform_http_role()

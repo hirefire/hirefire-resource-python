@@ -459,3 +459,89 @@ def test_unlocking_after_a_fork_replaces_a_lock_another_thread_held(config):
 
     assert config._mutex is not held
     assert isinstance(config.buffer, Buffer)
+
+
+@pytest.mark.parametrize(
+    "invalidate",
+    [
+        lambda config: setattr(config, "token", ""),
+        lambda config: config.reset_request_source(),
+        lambda config: config.reset_after_fork(),
+    ],
+    ids=["token_cleared", "reset_request_source", "reset_after_fork"],
+)
+def test_concurrent_invalidation_prevents_caching_stale_request_source(
+    config, monkeypatch, invalidate
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    config.token = "token"
+
+    def invalidate_during_start():
+        invalidate(config)
+        return False
+
+    monkeypatch.setattr(config.dispatcher, "start", invalidate_during_start)
+    config.sample_request_queue_time(5)
+
+    assert config._request_source is None
+
+
+def test_concurrent_token_clear_during_cached_request_leaves_request_source_cleared(
+    config, monkeypatch
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    config.token = "token"
+    monkeypatch.setattr(config.dispatcher, "start", lambda: False)
+    config.sample_request_queue_time(5)
+    assert config._request_source is not None
+
+    def clear_token():
+        config.token = ""
+        return False
+
+    monkeypatch.setattr(config.dispatcher, "start", clear_token)
+    config.sample_request_queue_time(6)
+
+    assert config._request_source is None
+    assert not config.samples_requests()
+
+
+def test_cached_request_path_skips_mutex_and_resets_when_dispatcher_starts(
+    config, monkeypatch
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    config.token = "token"
+    monkeypatch.setattr(config.dispatcher, "start", lambda: False)
+    config.sample_request_queue_time(5)
+    assert config._request_source is not None
+
+    acquisitions = []
+
+    class CountingLock:
+        def __enter__(self):
+            acquisitions.append(True)
+
+        def __exit__(self, *_exc):
+            return False
+
+    config._mutex = CountingLock()
+    config.sample_request_queue_time(6)
+    assert acquisitions == []
+
+    generation = config._request_source_generation
+    monkeypatch.setattr(config.dispatcher, "start", lambda: True)
+    config.sample_request_queue_time(7)
+    assert config._request_source is None
+    assert config._request_source_generation == generation + 1
+
+
+def test_unresolved_identity_request_does_not_cache_source_when_dispatcher_already_runs(
+    config, monkeypatch
+):
+    config.token = "token"
+    monkeypatch.setattr(config.dispatcher, "start", lambda: False)
+
+    config.sample_request_queue_time(5)
+
+    assert config._request_source is None
+    assert config.buffer.flush() == {}
