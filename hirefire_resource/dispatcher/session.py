@@ -228,7 +228,8 @@ class Session:
         try:
             trace = self._sampler.round(self._lease.job_queues, self._sampling)
             with self._mutex:
-                self._pending_sample_trace = trace
+                if self._sampling():
+                    self._pending_sample_trace = trace
         finally:
             self._round_started_at = None
 

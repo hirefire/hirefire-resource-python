@@ -522,7 +522,7 @@ def test_sample_trace_emits_null_adapter_for_strategy_only_lease_entry(
 
 
 @mocketize
-def test_a_session_halted_during_a_round_samples_no_further_entry_and_traces_only_what_ran(
+def test_a_session_halted_during_a_round_samples_no_further_entry_and_discards_the_trace(
     monkeypatch, session
 ):
     stub_lease(granted=True, trace=True)
@@ -543,8 +543,28 @@ def test_a_session_halted_during_a_round_samples_no_further_entry_and_traces_onl
 
     assert sampled == ["worker"]
     assert len(bodies) == 1
-    assert len(bodies[0][0]["sample_trace"]["ops"]) == 1
+    assert session._pending_sample_trace is None
+    assert "sample_trace" not in bodies[0][0]
     assert not any("jql" in row["metrics"] for row in bodies[0])
+
+
+@mocketize
+def test_a_round_demoted_during_sampling_discards_the_partial_trace(session):
+    stub_lease(granted=True, trace=True)
+    sampled = []
+
+    def worker():
+        sampled.append("worker")
+        session._lease.demote()
+        return 42
+
+    HireFire.configuration.dyno("worker", worker)
+    HireFire.configuration.dyno("mailer", lambda: sampled.append("mailer"))
+
+    job_queue_pass(session)
+
+    assert sampled == ["worker"]
+    assert session._pending_sample_trace is None
 
 
 @mocketize
