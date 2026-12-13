@@ -353,7 +353,9 @@ def test_an_invalid_idna_hostname_is_a_network_error(
     with pytest.raises(RequestError) as failure:
         client.submit_samples(PAYLOAD)
 
-    assert "Network error (UnicodeEncodeError:" in str(failure.value)
+    assert str(failure.value).startswith(
+        ("Network error (UnicodeError:", "Network error (UnicodeEncodeError:")
+    )
     assert len(calls) == 1
     assert client._connection is None
 
