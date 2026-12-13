@@ -2092,3 +2092,38 @@ def test_halted_session_does_not_spawn_sample_or_lease_threads():
         session._ensure_sample_loop()
 
     assert session._sample_thread is None
+
+
+def test_discard_inherited_cascades_to_predecessor_and_clears_it():
+    first = Session(HireFire.configuration)
+    second = Session(HireFire.configuration, after=first)
+    discarded = []
+
+    with (
+        patch.object(
+            first._client,
+            "discard_inherited",
+            side_effect=lambda: discarded.append("first_client"),
+        ),
+        patch.object(
+            first._lease,
+            "discard_inherited",
+            side_effect=lambda: discarded.append("first_lease"),
+        ),
+        patch.object(
+            second._client,
+            "discard_inherited",
+            side_effect=lambda: discarded.append("second_client"),
+        ),
+        patch.object(
+            second._lease,
+            "discard_inherited",
+            side_effect=lambda: discarded.append("second_lease"),
+        ),
+    ):
+        second.discard_inherited()
+
+    assert second._predecessor is None
+    assert not second.live()
+    assert not first.live()
+    assert discarded == ["second_client", "second_lease", "first_client", "first_lease"]

@@ -107,6 +107,9 @@ class Session:
         self._live = False
         self._client.discard_inherited()
         self._lease.discard_inherited()
+        predecessor, self._predecessor = self._predecessor, None
+        if predecessor is not None:
+            predecessor.discard_inherited()
 
     def report(self) -> None:
         self._notice_stall()
