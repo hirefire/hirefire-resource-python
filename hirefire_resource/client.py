@@ -98,6 +98,7 @@ STALE_CONNECTION_ERRORS = (
     ConnectionResetError,
     ConnectionAbortedError,
     BrokenPipeError,
+    ssl.SSLEOFError,
 )
 
 
@@ -113,12 +114,15 @@ class Client:
     def prepare(cls) -> None:
         if cls._prepared:
             return
-        cls._prepared = True
-        try:
-            codecs.lookup("idna")
-            cls._tls_context()
-        except Exception:
-            pass
+        with fork_guard.held():
+            if cls._prepared:
+                return
+            try:
+                codecs.lookup("idna")
+                cls._tls_context()
+            except Exception:
+                pass
+            cls._prepared = True
 
     @classmethod
     def _tls_context(cls) -> ssl.SSLContext:
@@ -321,6 +325,8 @@ class Client:
         default_port = 443 if uri.scheme == "https" else 80
         return (
             self._owner_pid == os.getpid()
+            and isinstance(connection, http.client.HTTPSConnection)
+            == (uri.scheme == "https")
             and connection.host == uri.hostname
             and connection.port == (uri.port or default_port)
         )

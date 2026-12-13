@@ -528,6 +528,51 @@ def test_does_not_retry_a_failure_on_a_new_connection(server, client):
     assert server.accepted == 1
 
 
+def test_reconnects_and_retries_once_on_ssl_eof_from_a_kept_connection(
+    server, client, monkeypatch
+):
+    client.submit_samples("[]")
+    kept = client._connection
+    original_getresponse = kept.getresponse
+
+    def raise_eof():
+        raise ssl.SSLEOFError("EOF occurred in violation of protocol")
+
+    monkeypatch.setattr(kept, "getresponse", raise_eof)
+
+    assert client.submit_samples("[]").ok()
+    assert server.accepted == 2
+    assert original_getresponse is not None
+
+
+def test_does_not_retry_ssl_eof_on_a_new_connection(server, client, monkeypatch):
+    def raise_eof(_self, _uri, _deadline):
+        raise ssl.SSLEOFError("EOF occurred in violation of protocol")
+
+    monkeypatch.setattr(Client, "_open", raise_eof)
+
+    with pytest.raises(RequestError, match="SSLEOFError"):
+        client.submit_samples("[]")
+
+
+def test_reusable_requires_a_matching_url_scheme(
+    server, client, tls_contexts, monkeypatch
+):
+    from urllib.parse import urlparse
+
+    client.submit_samples("[]")
+    assert client._reusable(urlparse(f"http://127.0.0.1:{server.port}"))
+    assert not client._reusable(urlparse(f"https://127.0.0.1:{server.port}"))
+
+    monkeypatch.setenv("HIREFIRE_DATA_URL", f"https://127.0.0.1:{server.port}")
+    client.submit_samples("[]")
+
+    assert server.accepted == 2
+    assert isinstance(client._connection, http.client.HTTPSConnection)
+    assert client._reusable(urlparse(f"https://127.0.0.1:{server.port}"))
+    assert not client._reusable(urlparse(f"http://127.0.0.1:{server.port}"))
+
+
 def test_retries_a_kept_connection_only_once(server, client):
     replies(server, {"status": 200, "after": "close"})
     client.submit_samples("[]")
@@ -1043,6 +1088,34 @@ def test_prepare_leaves_a_tls_failure_to_the_first_request(
     assert Client._prepared
     assert made_by_prepare == 0
     assert [context.log for context in tls_contexts] == [["wrap_socket"]]
+
+
+def test_prepare_holds_fork_guard_and_marks_prepared_after_completion(
+    tls_contexts, monkeypatch
+):
+    events = []
+    monkeypatch.setattr(Client, "_prepared", False)
+
+    class Guard:
+        def __enter__(self):
+            events.append(("enter", Client._prepared))
+
+        def __exit__(self, *_exc):
+            events.append(("exit", Client._prepared))
+
+    original_tls = Client._tls_context
+
+    def tracked_tls():
+        events.append(("tls", Client._prepared))
+        return original_tls()
+
+    monkeypatch.setattr(client_module.fork_guard, "held", Guard)
+    monkeypatch.setattr(Client, "_tls_context", classmethod(lambda cls: tracked_tls()))
+
+    Client.prepare()
+
+    assert events == [("enter", False), ("tls", False), ("exit", True)]
+    assert Client._prepared is True
 
 
 def test_prepare_makes_no_tls_context_in_a_child_of_the_process_that_prepared(
