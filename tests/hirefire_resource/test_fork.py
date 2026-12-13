@@ -794,3 +794,45 @@ def test_after_fork_in_child_logs_macro_reinit_error_when_unconfigured(
     assert (
         'reinit_after_fork for "celery" raised RuntimeError: reinit boom' in caplog.text
     )
+
+
+def test_after_fork_in_parent_is_noop_in_one_off_dyno_even_with_render_web_role(
+    monkeypatch, set_HIREFIRE_TOKEN
+):
+    monkeypatch.setenv("DYNO", "run.1")
+    monkeypatch.setenv("RENDER_SERVICE_TYPE", "web")
+    assert HireFire._configuration is None
+
+    HireFire.after_fork_in_parent()
+
+    assert HireFire._configuration is None
+    assert not HireFire._handed_over
+    assert handoff_threads() == []
+
+    config = HireFire.configuration
+    with patch.object(config, "stop_dispatcher") as mock_stop:
+        HireFire.after_fork_in_parent()
+        mock_stop.assert_not_called()
+
+    assert not HireFire._handed_over
+    assert handoff_threads() == []
+
+
+def test_after_fork_in_child_does_not_start_in_one_off_dyno_even_with_render_web_role(
+    monkeypatch, set_HIREFIRE_TOKEN
+):
+    monkeypatch.setenv("DYNO", "run.1")
+    monkeypatch.setenv("RENDER_SERVICE_TYPE", "web")
+    assert HireFire._configuration is None
+
+    with patch.object(Dispatcher, "start") as start:
+        HireFire.after_fork_in_child()
+        start.assert_not_called()
+    assert HireFire._configuration is None
+
+    config = HireFire.configuration
+    config.buffer.sample("web", "rqt", 5)
+    with patch.object(Dispatcher, "start") as start:
+        HireFire.after_fork_in_child()
+        start.assert_not_called()
+    assert config.buffer.flush() == {}

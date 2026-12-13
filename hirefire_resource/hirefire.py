@@ -68,6 +68,8 @@ class HireFire:
     @classmethod
     def after_fork_in_parent(cls) -> None:
         try:
+            if identity.one_off():
+                return
             if cls._configuration is None and not (
                 identity.platform_http_role() and env.get("HIREFIRE_TOKEN")
             ):
@@ -104,6 +106,7 @@ class HireFire:
                 )
                 if (
                     identity.platform_http_role()
+                    and not identity.one_off()
                     and env.get("HIREFIRE_TOKEN")
                     and not _forked_for_a_job()
                 ):
@@ -113,6 +116,7 @@ class HireFire:
             configuration.dispatcher.abandon_inherited_state()
             if (
                 configuration.prefork_web_handoff()
+                and not identity.one_off()
                 and configuration.token
                 and not _forked_for_a_job()
             ):
