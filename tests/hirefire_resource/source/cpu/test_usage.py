@@ -515,3 +515,22 @@ def test_the_processor_count_asks_for_the_affinity_of_this_process(monkeypatch):
 
     assert Usage.processor_count() == 1
     assert asked == [0]
+
+
+def test_processor_count_falls_back_to_cpu_count_when_sched_getaffinity_raises(
+    monkeypatch,
+):
+    def blocked(_pid):
+        raise PermissionError("seccomp")
+
+    monkeypatch.setattr(os, "sched_getaffinity", blocked, raising=False)
+    monkeypatch.setattr(os, "cpu_count", lambda: 6)
+
+    assert Usage.processor_count() == 6
+
+
+def test_read_decodes_utf8_with_replacement(tmp_path):
+    file = tmp_path / "stat"
+    file.write_bytes(b" 1 (w\xc3\xb6rker\xff) S \n")
+
+    assert Usage.read(str(file)) == "1 (w\u00f6rker\ufffd) S"

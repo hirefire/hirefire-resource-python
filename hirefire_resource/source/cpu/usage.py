@@ -164,13 +164,18 @@ class Usage:
     @classmethod
     def processor_count(cls) -> int | None:
         affinity = getattr(os, "sched_getaffinity", None)
-        return len(affinity(0)) if affinity is not None else os.cpu_count()
+        if affinity is not None:
+            try:
+                return len(affinity(0))
+            except OSError:
+                pass
+        return os.cpu_count()
 
     @classmethod
     def read(cls, path: str) -> str | None:
         try:
             if os.access(path, os.R_OK):
-                with open(path, errors="replace") as file:
+                with open(path, encoding="utf-8", errors="replace") as file:
                     return file.read().strip()
         except OSError:
             return None
