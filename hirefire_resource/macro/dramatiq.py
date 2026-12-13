@@ -436,7 +436,10 @@ def _now_ms() -> int:
 def _decode_message(body: bytes | str | None) -> Any | None:
     if body is None:
         return None
-    raw = body if isinstance(body, (bytes, bytearray)) else body.encode("utf-8")
+    try:
+        raw = body if isinstance(body, (bytes, bytearray)) else body.encode("utf-8")
+    except Exception:
+        return None
     try:
         from dramatiq.message import Message
 
@@ -470,6 +473,8 @@ def _message_options(message: Any) -> dict[str, Any]:
 
 
 def _milliseconds(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
     try:
         number = int(value)  # type: ignore[call-overload]
     except (TypeError, ValueError, OverflowError):

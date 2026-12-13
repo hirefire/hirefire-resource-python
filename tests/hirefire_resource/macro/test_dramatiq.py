@@ -2856,3 +2856,15 @@ def test_plan_drops_sample_when_dramatiq_amqp_handshake_times_out(monkeypatch, c
     assert "raised" in caplog.text
     assert "amqp://***@127.0.0.1:" in caplog.text
     assert "secret" not in caplog.text
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_milliseconds_rejects_booleans(value):
+    assert dramatiq_macro._milliseconds(value) is None
+    assert dramatiq_macro._message_eta_ms({"options": {"eta": value}}) is None
+    assert dramatiq_macro._message_enqueued_ms({"message_timestamp": value}) is None
+
+
+@pytest.mark.parametrize("body", ["\ud800", 12345])
+def test_decode_message_returns_none_for_unencodable_body(body):
+    assert dramatiq_macro._decode_message(body) is None
