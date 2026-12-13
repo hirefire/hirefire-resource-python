@@ -6,8 +6,7 @@ from hirefire_resource._types import Sampler
 from hirefire_resource.buffer import Buffer
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.errors import DuplicateDynoError, MissingSamplerError
-from hirefire_resource.log import quote
-from hirefire_resource.once import Once
+from hirefire_resource.log import Once, quote
 from hirefire_resource.requests import Requests
 from hirefire_resource.source.cpu import CPU
 from hirefire_resource.source.http import HTTP

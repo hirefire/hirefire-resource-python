@@ -4,8 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from hirefire_resource import plan
 from hirefire_resource.errors import SampleNotReadyError
-from hirefire_resource.log import format_error, quote, safe_log, verbose
-from hirefire_resource.once import Once
+from hirefire_resource.log import Once, format_error, quote, safe_log, verbose
 from hirefire_resource.plan.entry import Entry
 from hirefire_resource.probe import Probe
 from hirefire_resource.sample import coerce_sample, format_sample_value

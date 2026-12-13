@@ -9,8 +9,7 @@ from hirefire_resource.client import Client, Response
 from hirefire_resource.dispatcher import payload
 from hirefire_resource.dispatcher.failure_log import FailureLog
 from hirefire_resource.lease import Lease
-from hirefire_resource.log import format_error, quote, safe_log, verbose
-from hirefire_resource.once import Once
+from hirefire_resource.log import Once, format_error, quote, safe_log, verbose
 from hirefire_resource.sampler import Sampler
 from hirefire_resource.strategy import RQT
 

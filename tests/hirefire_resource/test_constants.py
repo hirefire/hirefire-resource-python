@@ -5,7 +5,7 @@ from hirefire_resource.dispatcher import Dispatcher, payload
 from hirefire_resource.dispatcher.failure_log import FailureLog
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.lease import Lease
-from hirefire_resource.once import Once
+from hirefire_resource.log import Once
 from hirefire_resource.source.cpu.usage import Usage
 
 
