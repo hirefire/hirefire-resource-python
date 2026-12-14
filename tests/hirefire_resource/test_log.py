@@ -334,6 +334,10 @@ def test_the_verbose_lines_are_off_without_the_variable():
         ("redis://:pa?ss#wo@host/0", "redis://***"),
         ("redis://host/0?password=secret", "redis://host/0"),
         ("redis://host\n:6379", "redis://host\\n:6379"),
+        ("redis://user:my secret@host:6379/0", "redis://***@host:6379/0"),
+        ("redis://user:p\nSECRET@host:6379/0", "redis://***@host:6379/0"),
+        ("redis://user:p\tsecret@host:6379/0", "redis://***@host:6379/0"),
+        ("redis://user:p?a secret@host:6379/0", "redis://***"),
     ],
 )
 def test_address_hides_credentials_and_drops_the_query_and_fragment(url, expected):

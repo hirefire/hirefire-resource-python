@@ -22,11 +22,14 @@ def redact(text: str) -> str:
 
 
 def address(url: str) -> str:
-    return _QUERY.sub("", on_one_line(redact(url)))
+    return _QUERY.sub("", on_one_line(_hide_url_credentials(url)))
 
 
 def _hide_credentials(run: re.Match[str]) -> str:
-    text = run.group()
+    return _hide_url_credentials(run.group())
+
+
+def _hide_url_credentials(text: str) -> str:
     start = text.find("://")
     if start < 0:
         return text
