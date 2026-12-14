@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from hirefire_resource import env, host, identity, plan
+from hirefire_resource import host, identity, plan
 from hirefire_resource.configuration import Configuration
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.log import format_error, safe_log
@@ -70,24 +70,25 @@ class HireFire:
         try:
             if identity.one_off():
                 return
-            if cls._configuration is None and not (
-                identity.platform_http_role() and env.get("HIREFIRE_TOKEN")
-            ):
-                return
-            configuration = cls.configuration
-            if not configuration.prefork_web_handoff():
+            if cls._configuration is None:
                 return
             if _forked_for_a_job():
                 return
 
             with cls._handoff_lock:
+                configuration = cls._configuration
+                if configuration is None or not configuration.prefork_web_handoff():
+                    return
+                if not (cls._handed_over or cls._has_active_dispatcher(configuration)):
+                    return
                 configuration.stop_dispatcher(flush=False)
-                if configuration.token and hasattr(os, "waitid"):
+                if configuration.token:
                     cls._handed_over = True
-                    cls._handoff_watch = cls._handoff_watch or cls._watch_handoff()
+                    if hasattr(os, "waitid"):
+                        cls._handoff_watch = cls._handoff_watch or cls._watch_handoff()
         except Exception as error:
             safe_log(
-                cls.configuration.logger,
+                cls._logger(),
                 "error",
                 f"[HireFire] After-fork parent stop failed: {format_error(error)}",
             )
@@ -95,6 +96,7 @@ class HireFire:
     @classmethod
     def after_fork_in_child(cls) -> None:
         try:
+            handed_over = cls._handed_over
             cls._configuration_lock = threading.Lock()
             cls._handoff_lock = threading.Lock()
             cls._handed_over = False
@@ -104,26 +106,22 @@ class HireFire:
                 plan.reinit_macros_after_fork(
                     lambda: logging.getLogger("hirefire_resource")
                 )
-                if (
-                    identity.platform_http_role()
-                    and not identity.one_off()
-                    and env.get("HIREFIRE_TOKEN")
-                    and not _forked_for_a_job()
-                ):
-                    cls.configuration.dispatcher.start()
                 return
+            active = handed_over or cls._has_active_dispatcher(configuration)
             configuration.unlock_after_fork()
             configuration.dispatcher.abandon_inherited_state()
             if (
-                configuration.prefork_web_handoff()
+                active
+                and configuration.prefork_web_handoff()
                 and not identity.one_off()
                 and configuration.token
                 and not _forked_for_a_job()
             ):
+                plan.attach_macros(lambda: configuration.logger)
                 configuration.dispatcher.start()
         except Exception as error:
             safe_log(
-                cls.configuration.logger,
+                cls._logger(),
                 "error",
                 f"[HireFire] After-fork restart failed: {format_error(error)}",
             )
@@ -179,13 +177,9 @@ class HireFire:
             current = threading.current_thread()
             with cls._handoff_lock:
                 if cls._handoff_watch is current:
-                    cls._handed_over = False
                     cls._handoff_watch = None
-                configuration = cls._configuration
             safe_log(
-                configuration.logger
-                if configuration is not None
-                else logging.getLogger("hirefire_resource"),
+                cls._logger(),
                 "error",
                 f"[HireFire] After-fork resume failed: {format_error(error)}",
             )
@@ -208,6 +202,25 @@ class HireFire:
             cls._handed_over = False
             cls._handoff_watch = None
             return True
+
+    @classmethod
+    def _logger(cls) -> logging.Logger:
+        configuration = cls._configuration
+        return (
+            configuration.logger
+            if configuration is not None
+            else logging.getLogger("hirefire_resource")
+        )
+
+    @staticmethod
+    def _has_active_dispatcher(configuration: Configuration) -> bool:
+        dispatcher = configuration._dispatcher
+        if dispatcher is None:
+            return False
+        if dispatcher._stopping:
+            return True
+        session = dispatcher._session
+        return session is not None and session.live()
 
     @staticmethod
     def _children_left() -> bool:

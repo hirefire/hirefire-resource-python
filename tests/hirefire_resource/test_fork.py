@@ -232,6 +232,8 @@ def test_after_fork_in_child_web_without_token_does_not_start(monkeypatch):
 
 def test_after_fork_in_child_starts_when_token_present(monkeypatch, set_HIREFIRE_TOKEN):
     monkeypatch.setenv("DYNO", "web.1")
+    _ = HireFire.configuration
+    HireFire._handed_over = True
 
     with patch.object(Dispatcher, "start") as start:
         HireFire.after_fork_in_child()
@@ -266,6 +268,7 @@ def test_after_fork_in_child_does_not_import_celery_macro(monkeypatch):
 def test_after_fork_in_parent_stops_without_flush(monkeypatch, set_HIREFIRE_TOKEN):
     monkeypatch.setenv("DYNO", "web.1")
     monkeypatch.delattr(os, "waitid", raising=False)
+    HireFire.boot()
     config = HireFire.configuration
     with patch.object(config, "stop_dispatcher") as mock_stop:
         HireFire.after_fork_in_parent()
@@ -295,6 +298,8 @@ def test_after_fork_in_child_logs_start_failure(
     monkeypatch, set_HIREFIRE_TOKEN, caplog
 ):
     monkeypatch.setenv("DYNO", "web.1")
+    _ = HireFire.configuration
+    HireFire._handed_over = True
     with patch.object(Dispatcher, "start", side_effect=RuntimeError("spawn failed")):
         HireFire.after_fork_in_child()
     assert "After-fork restart failed" in caplog.text
@@ -317,6 +322,7 @@ def test_after_fork_in_parent_is_noop_for_a_web_process_that_has_served_a_reques
 def test_after_fork_in_parent_logs_stop_failure(monkeypatch, caplog):
     monkeypatch.setenv("DYNO", "web.1")
     config = HireFire.configuration
+    HireFire._handed_over = True
     with patch.object(
         config, "stop_dispatcher", side_effect=RuntimeError("stop failed")
     ):
@@ -611,6 +617,7 @@ def test_a_failure_while_a_parent_waits_for_its_children_is_logged_and_a_later_f
 ):
     monkeypatch.setenv("DYNO", "web.1")
     monkeypatch.setattr(Session, "TICK", 0.01)
+    HireFire.boot()
 
     def boom(*_arguments):
         raise RuntimeError("waitid boom")
@@ -652,6 +659,7 @@ def test_a_parent_that_waits_for_its_children_looks_once_per_tick_on_a_daemon_th
 ):
     monkeypatch.setenv("DYNO", "web.1")
     monkeypatch.setattr(Session, "TICK", 0.05)
+    HireFire.boot()
     looks = []
 
     def two_looks_with_a_child_then_none(*_arguments):
@@ -836,3 +844,99 @@ def test_after_fork_in_child_does_not_start_in_one_off_dyno_even_with_render_web
         HireFire.after_fork_in_child()
         start.assert_not_called()
     assert config.buffer.flush() == {}
+
+
+def test_unbooted_web_process_fork_does_not_allocate_or_start_in_parent_or_child(
+    monkeypatch, set_HIREFIRE_TOKEN
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    assert HireFire._configuration is None
+
+    report = fork_and_report(lambda: HireFire._configuration is None)
+
+    assert report == "True"
+    assert HireFire._configuration is None
+    assert not HireFire._handed_over
+    assert handoff_threads() == []
+
+
+def test_fork_after_reset_does_not_resurrect_dispatcher_or_handoff(
+    monkeypatch, set_HIREFIRE_TOKEN
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    HireFire.boot()
+    HireFire.reset()
+    assert HireFire._configuration is None
+
+    report = fork_and_report(lambda: HireFire._configuration is None)
+
+    assert report == "True"
+    assert HireFire._configuration is None
+    assert not HireFire._handed_over
+    assert handoff_threads() == []
+
+
+def test_fork_after_stop_dispatcher_does_not_resurrect_dispatcher_or_handoff(
+    monkeypatch, set_HIREFIRE_TOKEN
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    HireFire.boot()
+    HireFire.configuration.stop_dispatcher(flush=False)
+    assert not HireFire.configuration.dispatcher.running()
+
+    report = fork_and_report(HireFire.configuration.dispatcher.running)
+
+    assert report == "False"
+    assert not HireFire.configuration.dispatcher.running()
+    assert not HireFire._handed_over
+    assert handoff_threads() == []
+
+
+def test_multi_worker_prefork_starts_every_worker_and_attaches_macros(
+    monkeypatch, set_HIREFIRE_TOKEN, load_macros, children
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    monkeypatch.setattr(Session, "TICK", 0.01)
+    attached = []
+    load_macros(celery=fake_macro(attach=lambda: attached.append("celery")))
+    HireFire.boot()
+    assert attached == ["celery"]
+    attached.clear()
+
+    first_report = fork_and_report(
+        lambda: [HireFire.configuration.dispatcher.running(), list(attached)]
+    )
+    assert first_report == "[True, ['celery']]"
+
+    fork_keeper, release = children
+    fork_keeper()
+    assert not HireFire.configuration.dispatcher.running()
+    assert HireFire.configuration.dispatcher._session is None
+    assert HireFire._handed_over is True
+
+    second_report = fork_and_report(
+        lambda: [
+            HireFire.configuration.dispatcher.running(),
+            list(attached),
+            HireFire._handed_over,
+        ]
+    )
+    assert second_report == "[True, ['celery'], False]"
+    assert not HireFire.configuration.dispatcher.running()
+    release()
+
+
+def test_multi_worker_prefork_without_waitid_starts_second_worker(
+    monkeypatch, set_HIREFIRE_TOKEN
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    monkeypatch.delattr(os, "waitid", raising=False)
+    HireFire.boot()
+
+    assert fork_and_report(HireFire.configuration.dispatcher.running) == "True"
+    assert not HireFire.configuration.dispatcher.running()
+    assert handoff_threads() == []
+
+    assert fork_and_report(HireFire.configuration.dispatcher.running) == "True"
+    assert not HireFire.configuration.dispatcher.running()
+    assert handoff_threads() == []
