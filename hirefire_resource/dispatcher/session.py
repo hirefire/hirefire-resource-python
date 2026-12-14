@@ -121,8 +121,11 @@ class Session:
             return self._release_overdue_round()
 
         try:
-            if self._lease.request_if_due(hold=self._sampler.can_sample):
+            outcome = self._lease.request_if_due(hold=self._sampler.can_sample)
+            if outcome == "ok":
                 self._lease_failures.recovered()
+            elif outcome == "unauthorized":
+                self._lease_failures.reset()
         except Exception as error:
             self._lease_failures.failed(error)
 

@@ -641,18 +641,19 @@ def test_a_request_reports_whether_a_response_was_applied():
 
     with freeze_time(at(1000)) as clock:
         lease = Lease(HireFire.configuration)
-        assert lease.request_if_due(hold=lambda _plan: True) is True
-        assert lease.request_if_due(hold=lambda _plan: True) is False
+        assert lease.request_if_due(hold=lambda _plan: True) == "ok"
+        assert lease.request_if_due(hold=lambda _plan: True) is None
         clock.move_to(at(1005))
-        assert lease.request_if_due(hold=lambda _plan: False) is True
+        assert lease.request_if_due(hold=lambda _plan: False) == "ok"
 
 
 @mocketize
-def test_a_request_with_a_rejected_token_reports_that_nothing_was_applied():
+def test_a_request_with_a_rejected_token_reports_unauthorized():
     Entry.single_register(Entry.POST, LEASE_URL, status=401)
 
     assert (
-        Lease(HireFire.configuration).request_if_due(hold=lambda _plan: True) is False
+        Lease(HireFire.configuration).request_if_due(hold=lambda _plan: True)
+        == "unauthorized"
     )
 
 
@@ -1254,7 +1255,7 @@ def newer_request_wins(lease, outcome):
         if len(calls) > 1:
             return worker_grant()
         lease.demote()
-        assert lease.request_if_due(hold=lambda _plan: True)
+        assert lease.request_if_due(hold=lambda _plan: True) == "ok"
         return outcome()
 
     return patch.object(Client, "request_lease", side_effect=request_lease)
@@ -1267,7 +1268,19 @@ def test_a_request_that_fails_after_a_newer_one_was_granted_leaves_that_grant_in
         raise RequestError("Network error")
 
     with newer_request_wins(lease, fail):
-        assert lease.request_if_due(hold=lambda _plan: True) is False
+        assert lease.request_if_due(hold=lambda _plan: True) is None
+
+    assert lease.granted()
+    assert [entry["name"] for entry in lease.job_queues] == ["worker"]
+
+
+def test_an_unauthorized_response_that_arrives_after_a_newer_grant_reports_that_nothing_was_applied():
+    lease = Lease(HireFire.configuration)
+
+    with newer_request_wins(
+        lease, lambda: ClientResponse(401, email.message.Message())
+    ):
+        assert lease.request_if_due(hold=lambda _plan: True) is None
 
     assert lease.granted()
     assert [entry["name"] for entry in lease.job_queues] == ["worker"]
@@ -1314,7 +1327,7 @@ def test_a_grant_that_arrives_after_a_newer_request_reports_that_nothing_was_app
     lease = Lease(HireFire.configuration)
 
     with newer_request_wins(lease, worker_grant):
-        assert lease.request_if_due(hold=lambda _plan: True) is False
+        assert lease.request_if_due(hold=lambda _plan: True) is None
 
 
 def test_a_demoted_lease_is_requested_again_at_once():

@@ -5,7 +5,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from hirefire_resource import env
 from hirefire_resource.client import Client, Response
@@ -63,13 +63,17 @@ class Lease:
             self._next_sample_at = time.monotonic() + self.sample_frequency
         sampler()
 
-    def request_if_due(self, hold: Callable[[list[dict[str, Any]]], bool]) -> bool:
+    def request_if_due(
+        self, hold: Callable[[list[dict[str, Any]]], bool]
+    ) -> Literal["ok", "unauthorized"] | None:
         epoch = self._reserve()
         if epoch is None:
-            return False
+            return None
         response = self._fetch(epoch)
         if response is None:
-            return False
+            return None
+        if response.unauthorized():
+            return "unauthorized"
 
         granted = response.header("HireFire-Lease-Granted") == "true"
         grant = (
@@ -81,14 +85,14 @@ class Lease:
 
         with self._mutex:
             if self._epoch != epoch:
-                return False
+                return None
 
             self._apply_cadence(response)
             if held:
                 self._apply_grant(granted, grant)
             else:
                 self._drop_grant()
-            return True
+            return "ok"
 
     def close(self) -> None:
         self._client.close()
@@ -126,9 +130,9 @@ class Lease:
         if response.ok():
             return response
 
-        self._revoke(epoch)
+        current = self._revoke(epoch)
         if response.unauthorized():
-            return None
+            return response if current else None
         raise RequestError(f"Lease request failed with {response.status} status.")
 
     def _revoke(self, epoch: int) -> bool:

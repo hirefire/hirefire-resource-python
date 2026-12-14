@@ -1040,6 +1040,31 @@ def test_a_lease_request_that_is_not_due_does_not_count_as_a_recovery(
 
 
 @mocketize
+def test_unauthorized_after_lease_failures_resets_failure_log_without_logging_recovery(
+    monkeypatch, caplog, session
+):
+    Entry.register(
+        Entry.POST,
+        LEASE_URL,
+        Response(status=500),
+        Response(status=500),
+        Response(status=401),
+        Response(status=200, headers={"HireFire-Lease-Granted": "false"}),
+    )
+    configure_web_and_workers(monkeypatch)
+
+    renew_each_second(session, range(1000, 1031))
+    assert lease_requests() == 3
+    assert session._lease_failures.count == 0
+    assert session._lease_failures._logged_at is None
+
+    renew_each_second(session, range(1031, 1046))
+    assert lease_requests() == 4
+    assert "Lease request recovered" not in caplog.text
+    assert caplog.text.count("Lease request error") == 1
+
+
+@mocketize
 def test_tick_dispatches_when_a_sampler_raises(caplog, monkeypatch, session):
     stub_lease(granted=True)
     bodies = capture_ingest_bodies()
