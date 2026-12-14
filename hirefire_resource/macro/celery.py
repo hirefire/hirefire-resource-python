@@ -55,7 +55,6 @@ _held_tasks: dict[object, "_HeldTasks"] = {}
 _owned_apps: "weakref.WeakSet[Celery]" = weakref.WeakSet()
 _owned_lock = threading.Lock()
 _owned_by_url: "dict[str, Celery]" = {}
-_followed_apps: "weakref.WeakSet[Any]" = weakref.WeakSet()
 _DUE_SCAN_LIMIT = 1000
 _DUE_SCAN_CHUNK = 100
 _DUE_PEEK_LIMIT = 10
@@ -191,10 +190,25 @@ def _caller_connection(app: Any) -> Iterator[Any]:
         yield connection
 
 
-def _connection(app: Any, url: str | None) -> Any:
+class _FollowedApp:
+    __slots__ = ("app",)
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    @property
+    def main(self) -> Any:
+        return self.app.main
+
+    def __eq__(self, other: object) -> bool:
+        target = other.app if isinstance(other, _FollowedApp) else other
+        return bool(self.app == target)
+
+
+def _connection(app: Any, url: str | None, *, followed: bool = False) -> Any:
     if url is not None:
         return _sample_connection(app, url)
-    if app in _followed_apps:
+    if followed:
         return _followed_connection(app)
     return _caller_connection(app)
 
@@ -230,9 +244,9 @@ def job_queue_latency(
     celery_app: "Celery | None" = None,
 ) -> float:
     queue_names = normalize_queues(*queues, allow_empty=False)
-    app, url = _sample_app(broker_url, celery_app)
+    app, url, followed = _sample_app(broker_url, celery_app)
 
-    with _connection(app, url) as connection:
+    with _connection(app, url, followed=followed) as connection:
         with _channels(connection) as channel_for:
             channel = channel_for()
             if hasattr(channel, "_size"):
@@ -268,15 +282,15 @@ def job_queue_size(
     skip_working: bool = False,
 ) -> int:
     queue_names = normalize_queues(*queues, allow_empty=False)
-    app, url = _sample_app(broker_url, celery_app)
+    app, url, followed = _sample_app(broker_url, celery_app)
 
-    with _connection(app, url) as connection:
+    with _connection(app, url, followed=followed) as connection:
         with _channels(connection) as channel_for:
             size = _job_queue_size_broker(app, channel_for, queue_names)
 
     if skip_working:
         return size
-    return size + _held_task_count(app, url, queue_names)
+    return size + _held_task_count(app, url, queue_names, followed=followed)
 
 
 async def async_job_queue_size(
@@ -300,8 +314,8 @@ def job_queue_working(
     celery_app: "Celery | None" = None,
 ) -> int:
     queue_names = normalize_queues(*queues, allow_empty=False)
-    app, url = _sample_app(broker_url, celery_app)
-    return _held_task_count(app, url, queue_names)
+    app, url, followed = _sample_app(broker_url, celery_app)
+    return _held_task_count(app, url, queue_names, followed=followed)
 
 
 async def async_job_queue_working(
@@ -316,7 +330,7 @@ async def async_job_queue_working(
 
 def _sample_app(
     broker_url: str | None, celery_app: "Celery | None"
-) -> tuple[Any, str | None]:
+) -> tuple[Any, str | None, bool]:
     if celery_app is not None and broker_url is not None:
         raise ValueError(
             "Cannot specify both 'celery_app' and 'broker_url'. "
@@ -325,8 +339,10 @@ def _sample_app(
         )
     if celery_app is None:
         url = _resolve_broker_url(broker_url)
-        return _owned_celery_app(url), url
-    return celery_app, None
+        return _owned_celery_app(url), url, False
+    if isinstance(celery_app, _FollowedApp):
+        return celery_app.app, None, True
+    return celery_app, None, False
 
 
 @before_task_publish.connect
@@ -500,10 +516,13 @@ def _job_queue_size_rabbitmq(channel: Any, queue: str, arguments: Any = None) ->
 
 
 class _HeldTasks:
-    def __init__(self, key: object, app: Any, url: str | None) -> None:
+    def __init__(
+        self, key: object, app: Any, url: str | None, *, followed: bool = False
+    ) -> None:
         self._key = key
         self._app = app
         self._url = url
+        self._followed = followed
         self._counts: dict[str, int] | None = None
         self._counted_at = 0.0
         self._started_at = self._asked_at = time.monotonic()
@@ -542,7 +561,7 @@ class _HeldTasks:
 
     def _refresh(self) -> None:
         try:
-            counts = _inspect_held_tasks(self._app, self._url)
+            counts = _inspect_held_tasks(self._app, self._url, followed=self._followed)
         except Exception as error:
             with _held_tasks_lock:
                 self._error = format_error(error)
@@ -553,13 +572,17 @@ class _HeldTasks:
             self._error = None
 
 
-def _held_task_count(app: Any, url: str | None, queues: set[str]) -> int:
-    key: object = url if url is not None else id(app)
+def _held_task_count(
+    app: Any, url: str | None, queues: set[str], *, followed: bool = False
+) -> int:
+    key: object = (
+        url if url is not None else (("followed", id(app)) if followed else id(app))
+    )
     with _held_tasks_lock:
         held = _held_tasks.get(key)
         if held is not None and held.thread.is_alive():
             return held.count(queues)
-        held = _held_tasks[key] = _HeldTasks(key, app, url)
+        held = _held_tasks[key] = _HeldTasks(key, app, url, followed=followed)
         held.thread.start()
 
     from hirefire_resource.hirefire import HireFire
@@ -573,10 +596,12 @@ def _held_task_count(app: Any, url: str | None, queues: set[str]) -> int:
     raise SampleNotReadyError(_HELD_TASKS_NOT_READY)
 
 
-def _inspect_held_tasks(app: Any, url: str | None) -> dict[str, int]:
+def _inspect_held_tasks(
+    app: Any, url: str | None, *, followed: bool = False
+) -> dict[str, int]:
     owned = url is not None
     earlier = set() if owned else set(app.control.mailbox.unclaimed)
-    with _connection(app, url) as connection:
+    with _connection(app, url, followed=followed) as connection:
         budgeted = _BudgetedConnection(connection)
         inspect = app.control.inspect(
             timeout=_HELD_TASKS_INSPECT_TIMEOUT, connection=budgeted
@@ -670,8 +695,7 @@ def plan_connection_options() -> dict[str, Any]:
     apps = _host_apps()
     if len(apps) != 1:
         return {}
-    _followed_apps.add(apps[0])
-    return {"celery_app": apps[0]}
+    return {"celery_app": _FollowedApp(apps[0])}
 
 
 def plan_source(

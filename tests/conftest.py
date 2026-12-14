@@ -77,11 +77,6 @@ def no_celery_app_of_the_process(monkeypatch):
     state = sys.modules.get("celery._state")
     if state is not None:
         monkeypatch.setattr(state, "_get_active_apps", tuple)
-    yield
-    macro = sys.modules.get("hirefire_resource.macro.celery")
-    followed = getattr(macro, "_followed_apps", None)
-    if followed is not None:
-        followed.clear()
 
 
 @pytest.fixture(autouse=True)

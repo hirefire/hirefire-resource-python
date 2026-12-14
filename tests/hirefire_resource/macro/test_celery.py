@@ -1212,7 +1212,7 @@ def test_rabbitmq_multi_queue_reopens_a_closed_channel_after_missing_queue(monke
             return channel
 
     @contextmanager
-    def fake_connection(_app, _url):
+    def fake_connection(_app, _url, *, followed=False):
         yield FakeConnection()
 
     monkeypatch.setattr(celery_macro, "_connection", fake_connection)
@@ -1939,6 +1939,67 @@ def test_a_plan_sample_reads_the_app_it_follows_over_a_connection_of_its_own(
         assert connection.connect_timeout == 5.0
         assert not connection.connected
     assert celery_app.conf.broker_transport_options == settings
+
+
+def test_following_an_app_in_a_plan_does_not_affect_direct_caller_celery_app(
+    monkeypatch,
+):
+    app = Celery("host", broker="redis://localhost:6379/0", set_as_current=False)
+    calls = []
+
+    class FakeChannel:
+        is_open = True
+        priority_steps = (0,)
+
+        class client:
+            @staticmethod
+            def lrange(_name, _start, _end):
+                return []
+
+        def _size(self, _queue):
+            return 3
+
+        def _q_for_pri(self, queue, _priority):
+            return queue
+
+        def close(self):
+            pass
+
+    class FakeConnection:
+        def __init__(self, kind):
+            self.kind = kind
+
+        def _ensure_connection(self, **_kwargs):
+            calls.append(self.kind)
+
+        def connect(self):
+            calls.append(self.kind)
+
+        def channel(self):
+            return FakeChannel()
+
+        def release(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            pass
+
+    monkeypatch.setattr(
+        app, "connection_for_read", lambda **_opts: FakeConnection("followed")
+    )
+    monkeypatch.setattr(app, "connection_or_acquire", lambda: FakeConnection("caller"))
+
+    options = _follow(monkeypatch, app)
+
+    assert job_queue_size("celery", skip_working=True, **options) == 3
+    assert job_queue_latency("celery", **options) == 0.0
+    assert job_queue_size("celery", skip_working=True, celery_app=app) == 3
+    assert job_queue_latency("celery", celery_app=app) == 0.0
+
+    assert calls == ["followed", "followed", "caller", "caller"]
 
 
 def test_a_plan_sample_follows_the_celery_app_of_the_process_and_says_so(

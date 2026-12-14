@@ -112,7 +112,6 @@ class FollowedApp(FakeApp):
     def __init__(self, control=None):
         super().__init__(control)
         self.asked = []
-        celery_macro._followed_apps.add(self)
 
     def connection_for_read(self, **options):
         self.asked.append(options)
@@ -273,7 +272,7 @@ def test_a_caller_app_forgets_the_late_replies_that_arrive_during_a_pass():
 def test_inspects_an_app_a_plan_follows_over_a_bounded_connection_of_its_own():
     app = FollowedApp()
 
-    _inspect_held_tasks(app, None)
+    _inspect_held_tasks(app, None, followed=True)
 
     (connection,) = app.connections
     timeouts = dict.fromkeys(
@@ -295,7 +294,7 @@ def test_an_app_a_plan_follows_forgets_the_replies_of_its_own_pass_only():
     control = FakeControl()
     control.reply = LateReplies(control)
 
-    _inspect_held_tasks(FollowedApp(control), None)
+    _inspect_held_tasks(FollowedApp(control), None, followed=True)
 
     assert control.mailbox.unclaimed == {"ticket": ["late reply"]}
 
@@ -311,7 +310,7 @@ def test_an_app_a_plan_follows_forgets_the_replies_of_a_pass_that_raised():
     control.reply = Raising(control)
 
     with pytest.raises(OperationalError):
-        _inspect_held_tasks(FollowedApp(control), None)
+        _inspect_held_tasks(FollowedApp(control), None, followed=True)
 
     assert control.mailbox.unclaimed == {"ticket": ["late reply"]}
 
@@ -320,10 +319,33 @@ def test_an_app_a_plan_follows_keeps_its_producer_pool():
     app = FollowedApp()
     pool = app.control.mailbox.producer_pool
 
-    _HeldTasks("key", app, None)
-    _inspect_held_tasks(app, None)
+    _HeldTasks("key", app, None, followed=True)
+    _inspect_held_tasks(app, None, followed=True)
 
     assert app.control.mailbox.producer_pool is pool
+
+
+def test_followed_and_caller_held_task_counts_use_their_own_connections_for_the_same_app(
+    monkeypatch,
+):
+    from celery import _state
+
+    app = FollowedApp(FakeControl(FakeInspect(active={"worker-1": [_task("celery")]})))
+    app.main = "host"
+    app.set_as_current = True
+    monkeypatch.setattr(_state, "_get_active_apps", lambda: (app,))
+    monkeypatch.setattr(_state, "default_app", None)
+
+    options = celery_macro.plan_connection_options()
+    assert options == {"celery_app": app}
+    assert options == celery_macro.plan_connection_options()
+
+    assert _working_when_ready("celery", **options) == 1
+    assert len(app.connections) >= 1
+    assert app.pooled.connects == 0
+
+    assert _working_when_ready("celery", celery_app=app) == 1
+    assert app.pooled.connects >= 1
 
 
 def test_a_caller_app_keeps_its_producer_pool():
