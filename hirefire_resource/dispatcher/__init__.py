@@ -19,6 +19,7 @@ class Dispatcher:
     def __init__(self, configuration: "Configuration") -> None:
         self._configuration = configuration
         self._mutex = threading.Lock()
+        self._fork_locks: dict[int, threading.Lock] = {}
         self._session: Session | None = None
         self._retired: Session | None = None
         self._pid: int | None = None
@@ -27,8 +28,11 @@ class Dispatcher:
     def start(self) -> bool:
         if self._healthy():
             return False
-        if self._pid is not None and self._pid != os.getpid():
-            self.abandon_inherited_state()
+        pid = os.getpid()
+        if self._pid is not None and self._pid != pid:
+            with self._fork_locks.setdefault(pid, threading.Lock()):
+                if self._pid is not None and self._pid != pid:
+                    self.abandon_inherited_state()
 
         try:
             Client.prepare()
@@ -100,7 +104,6 @@ class Dispatcher:
             session = self._session or self._retired
             self._session = None
             self._retired = None
-            self._pid = None
             self._stopping = False
             if session is not None:
                 session.discard_inherited()
@@ -113,6 +116,9 @@ class Dispatcher:
                 "error",
                 f"[HireFire] Could not abandon inherited dispatcher state: {format_error(error)}",
             )
+        finally:
+            self._pid = None
+            self._fork_locks.clear()
 
     def _warn_unknown_version_once(self) -> None:
         if version.VERSION != version.UNKNOWN:

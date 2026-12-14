@@ -151,6 +151,102 @@ def test_forked_child_restarts_the_dispatcher(monkeypatch):
 
 
 @mocketize
+def test_concurrent_starts_after_a_fork_abandon_inherited_state_once(monkeypatch):
+    stub_lease()
+    Entry.single_register(Entry.POST, INGEST_URL, status=200)
+    dispatcher = configure_web_only(monkeypatch)
+    assert dispatcher.start()
+    parent_session = dispatcher._session
+    assert parent_session is not None
+    parent_session.halt()
+    assert parent_session.join(5)
+
+    child_pid = os.getpid() + 1
+    abandoned = 0
+    first_abandoning = threading.Event()
+    second_in_start = threading.Event()
+    release_first = threading.Event()
+    results: list[bool] = []
+    results_lock = threading.Lock()
+    real_abandon = dispatcher.abandon_inherited_state
+
+    def tracked_abandon():
+        nonlocal abandoned
+        abandoned += 1
+        if abandoned == 1:
+            first_abandoning.set()
+            release_first.wait(5)
+        real_abandon()
+
+    def child_getpid():
+        if threading.current_thread().name == "starter-2":
+            second_in_start.set()
+        return child_pid
+
+    def starter():
+        started = dispatcher.start()
+        with results_lock:
+            results.append(started)
+
+    monkeypatch.setattr(dispatcher, "abandon_inherited_state", tracked_abandon)
+    monkeypatch.setattr(os, "getpid", child_getpid)
+
+    first = threading.Thread(target=starter, name="starter-1")
+    second = threading.Thread(target=starter, name="starter-2")
+    try:
+        first.start()
+        assert first_abandoning.wait(5)
+        second.start()
+        assert second_in_start.wait(5)
+        time.sleep(0.05)
+        release_first.set()
+        first.join(5)
+        second.join(5)
+
+        assert abandoned == 1
+        assert sorted(results) == [False, True]
+        assert dispatcher.running()
+        assert len(loop_threads("hirefire-dispatch")) == 1
+    finally:
+        release_first.set()
+        dispatcher.stop(flush=False)
+
+
+@mocketize
+def test_start_after_a_fork_does_not_deadlock_when_dispatcher_mutex_was_held(
+    monkeypatch,
+):
+    stub_lease()
+    Entry.single_register(Entry.POST, INGEST_URL, status=200)
+    dispatcher = configure_web_only(monkeypatch)
+    assert dispatcher.start()
+    parent_session = dispatcher._session
+    assert parent_session is not None
+    parent_session.halt()
+    assert parent_session.join(5)
+
+    held = dispatcher._mutex
+    held.acquire()
+    results: list[bool] = []
+    child_pid = os.getpid() + 1
+
+    try:
+        with patch("os.getpid", return_value=child_pid):
+            starter = threading.Thread(
+                target=lambda: results.append(dispatcher.start())
+            )
+            starter.start()
+            starter.join(5)
+            assert not starter.is_alive(), "start deadlocked on inherited mutex"
+            assert results == [True]
+            assert dispatcher._mutex is not held
+            assert dispatcher.running()
+            dispatcher.stop(flush=False)
+    finally:
+        held.release()
+
+
+@mocketize
 def test_started_thread_dispatches_until_stopped(monkeypatch):
     Entry.single_register(Entry.POST, INGEST_URL, status=200)
 
