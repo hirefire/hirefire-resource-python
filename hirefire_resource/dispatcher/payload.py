@@ -24,9 +24,10 @@ def build(
     watermark = None
 
     if liveness is not None:
-        claimed = _claim(data.get(liveness, {}).get(RQT, {}), since, open_until)
+        claimed, watermark = _claim(
+            data.get(liveness, {}).get(RQT, {}), since, open_until
+        )
         series[liveness] = {RQT: claimed}
-        watermark = max(claimed, default=since)
 
     for name, strategies in data.items():
         for strategy, buckets in strategies.items():
@@ -58,14 +59,18 @@ def without_trace(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _claim(
     buckets: dict[int, Any], since: int | None, open_until: int | None
-) -> dict[int, Any]:
+) -> tuple[dict[int, Any], int | None]:
     now = int(time.time())
     start = now if since is None else since + 1
     end = now if open_until is None else min(open_until, now)
     claimed = dict(buckets)
     for second in range(min(max(start, now - RQT_BACKFILL_LIMIT), now), end + 1):
         claimed.setdefault(second, Buffer.EMPTY_BUCKET)
-    return claimed
+    floor = since if since is not None and since <= now else None
+    watermark = (
+        max((*claimed, floor)) if floor is not None else max(claimed, default=since)
+    )
+    return claimed, watermark
 
 
 def _encode(

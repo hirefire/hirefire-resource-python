@@ -112,6 +112,19 @@ def test_liveness_that_claims_nothing_keeps_the_last_second_sent():
     assert watermark == 1004
 
 
+def test_liveness_that_claims_nothing_keeps_the_last_second_sent_over_an_older_bucket():
+    with freeze_time(at(1010)):
+        entries, watermark = build(
+            {"web": {"rqt": {1003: rqt(5.0, 1)}}},
+            liveness="web",
+            since=1004,
+            open_until=1004,
+        )
+
+    assert entries == [{"name": "web", "metrics": {"rqt": {"1003": [5.0, 1]}}}]
+    assert watermark == 1004
+
+
 def test_liveness_never_claims_past_the_current_second():
     with freeze_time(at(1000)):
         entries, watermark = build({}, liveness="web", since=998, open_until=1005)
