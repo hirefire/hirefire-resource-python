@@ -177,6 +177,9 @@ def test_reset_closes_previous_requests_so_event_loop_ticks_stop():
         def is_closed(self):
             return False
 
+        def is_running(self):
+            return True
+
         def call_later(self, delay, callback, *args):
             self.scheduled.append((delay, callback, args))
 

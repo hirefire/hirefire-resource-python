@@ -178,10 +178,14 @@ def test_a_fork_reset_forgets_the_event_loops_of_the_parent(monkeypatch):
 class _Loop:
     def __init__(self):
         self.closed = False
+        self.running = True
         self.delays = []
 
     def is_closed(self):
         return self.closed
+
+    def is_running(self):
+        return self.running and not self.closed
 
     def call_later(self, delay, callback, *arguments):
         self.delays.append(delay)
@@ -205,7 +209,8 @@ def test_a_second_event_loop_holds_its_process_once_the_first_is_closed(monkeypa
     first.closed = True
     clock[0] = 1004.0
 
-    requests.attend(_Loop())
+    second = _Loop()
+    requests.attend(second)
 
     assert requests.open_until() == 1004
 
@@ -217,39 +222,47 @@ def test_a_closed_event_loop_is_let_go():
     requests.attend(first)
     first.closed = True
 
-    requests.attend(_Loop())
+    second = _Loop()
+    requests.attend(second)
     del first
     gc.collect()
 
     assert gone() is None
 
 
-def test_an_event_loop_holds_nothing_before_its_first_tick(monkeypatch):
+def test_an_event_loop_records_heard_atomically_before_scheduling(monkeypatch):
     _clock(monkeypatch, 1000.0)
     requests = Requests()
     seen = []
     monkeypatch.setattr(
-        requests, "_tick", lambda loop: seen.append(requests.open_until())
+        requests, "_schedule", lambda loop: seen.append(requests.open_until())
     )
 
-    requests.attend(_Loop())
+    loop = _Loop()
+    requests.attend(loop)
 
-    assert seen == [None]
+    assert seen == [1000]
 
 
 def test_a_fork_reset_forgets_when_an_event_loop_of_the_parent_was_heard(monkeypatch):
-    _clock(monkeypatch, 1000.0)
+    clock = _clock(monkeypatch, 1000.0)
     requests = Requests()
-    requests.attend(_Loop())
+    parent_loop = _Loop()
+    requests.attend(parent_loop)
     requests.reinit_after_fork()
+    assert requests.open_until() is None
+    assert requests._heard is None
+
+    clock[0] = 1005.0
     seen = []
     monkeypatch.setattr(
-        requests, "_tick", lambda loop: seen.append(requests.open_until())
+        requests, "_schedule", lambda loop: seen.append(requests.open_until())
     )
 
-    requests.attend(_Loop())
+    child_loop = _Loop()
+    requests.attend(child_loop)
 
-    assert seen == [None]
+    assert seen == [1005]
 
 
 def test_a_fork_reset_frees_a_lock_that_a_thread_of_the_parent_held():
@@ -286,3 +299,184 @@ def test_close_stops_event_loop_ticks_from_rescheduling(monkeypatch):
     callback, arguments = scheduled[0]
     callback(*arguments)
     assert len(scheduled) == 1
+
+
+def test_a_stopped_but_unclosed_event_loop_is_not_leaked_and_does_not_freeze_open_until(
+    monkeypatch,
+):
+    _clock(monkeypatch, 1000.0)
+    requests = Requests()
+    loop = asyncio.new_event_loop()
+    gone = weakref.ref(loop)
+
+    async def handle():
+        requests.attend(asyncio.get_running_loop())
+
+    loop.run_until_complete(handle())
+    assert not loop.is_closed()
+    assert not loop.is_running()
+    assert requests.open_until() is None
+
+    del loop
+    gc.collect()
+    assert gone() is None
+
+
+def test_close_cancels_scheduled_timer_handles(monkeypatch):
+    _clock(monkeypatch, 1000.0)
+    requests = Requests()
+    cancelled = []
+
+    async def app():
+        loop = asyncio.get_running_loop()
+        handles = []
+        call_later = loop.call_later
+
+        def tracking_call_later(delay, callback, *args):
+            handle = call_later(delay, callback, *args)
+            handles.append(handle)
+            return handle
+
+        monkeypatch.setattr(loop, "call_later", tracking_call_later)
+        requests.attend(loop)
+        assert len(handles) == 1
+        assert not handles[0].cancelled()
+
+        requests.close()
+        cancelled.append(handles[0].cancelled())
+
+    asyncio.run(app())
+
+    assert cancelled == [True]
+
+
+def test_close_from_another_thread_cancels_timer_handle_on_running_loop(monkeypatch):
+    _clock(monkeypatch, 1000.0)
+    monkeypatch.setattr(Requests, "TICK", 10.0)
+    requests = Requests()
+    attended = threading.Event()
+    closed = threading.Event()
+    handles = []
+
+    async def run_loop():
+        loop = asyncio.get_running_loop()
+        call_later = loop.call_later
+
+        def tracking_call_later(delay, callback, *args):
+            handle = call_later(delay, callback, *args)
+            if callback == requests._tick:
+                handles.append(handle)
+            return handle
+
+        monkeypatch.setattr(loop, "call_later", tracking_call_later)
+        requests.attend(loop)
+        attended.set()
+        while not closed.is_set():
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.02)
+
+    thread = threading.Thread(target=lambda: asyncio.run(run_loop()))
+    thread.start()
+    try:
+        assert attended.wait(5)
+        requests.close()
+        closed.set()
+    finally:
+        closed.set()
+        thread.join(5)
+
+    assert len(handles) == 1
+    assert handles[0].cancelled()
+
+
+def test_attending_a_new_loop_has_no_stale_heard_window(monkeypatch):
+    clock = _clock(monkeypatch, 1000.0)
+    requests = Requests()
+
+    async def first():
+        requests.attend(asyncio.get_running_loop())
+
+    asyncio.run(first())
+    assert requests.open_until() is None
+
+    clock[0] = 2000.0
+    observed = []
+
+    async def second():
+        loop = asyncio.get_running_loop()
+        schedule = requests._schedule
+
+        def observing_schedule(target):
+            observed.append(requests.open_until())
+            return schedule(target)
+
+        monkeypatch.setattr(requests, "_schedule", observing_schedule)
+        requests.attend(loop)
+
+    asyncio.run(second())
+
+    assert observed == [2000]
+
+
+def test_close_racing_schedule_cancels_the_newly_created_handle(monkeypatch):
+    _clock(monkeypatch, 1000.0)
+    requests = Requests()
+    cancelled = []
+
+    class FakeHandle:
+        def cancel(self):
+            cancelled.append(True)
+
+    class RacingLoop(_Loop):
+        def __init__(self):
+            super().__init__()
+            self.handles = []
+
+        def call_later(self, delay, callback, *arguments):
+            handle = FakeHandle()
+            self.handles.append(handle)
+            requests.close()
+            return handle
+
+    loop = RacingLoop()
+    requests.attend(loop)
+
+    assert cancelled == [True]
+    assert requests.open_until() is None
+
+
+def test_tick_after_loop_collected_is_a_noop():
+    requests = Requests()
+    loop = _Loop()
+    ref = weakref.ref(loop)
+    del loop
+    gc.collect()
+
+    requests._tick(ref)
+    assert requests.open_until() is None
+
+
+def test_schedule_tolerates_runtime_error_and_unweakrefable_handle():
+    requests = Requests()
+
+    class BrokenLoop(_Loop):
+        def call_later(self, delay, callback, *arguments):
+            raise RuntimeError("loop closed")
+
+    broken = BrokenLoop()
+    requests.attend(broken)
+    requests.close()
+
+    class SlottedHandle:
+        __slots__ = ()
+
+        def cancel(self):
+            pass
+
+    class SlottedLoop(_Loop):
+        def call_later(self, delay, callback, *arguments):
+            return SlottedHandle()
+
+    slotted = SlottedLoop()
+    requests.attend(slotted)
+    requests.close()
