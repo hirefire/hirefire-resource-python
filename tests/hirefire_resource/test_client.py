@@ -1083,6 +1083,44 @@ def test_a_data_url_without_a_port_keeps_its_connection(
     assert len(server.requests) == 2
 
 
+@pytest.mark.parametrize(
+    ("url", "expected_host", "expected_port", "expected_header"),
+    [
+        ("http://[::1]", "::1", 80, "[::1]"),
+        ("https://[::1]", "::1", 443, "[::1]"),
+        ("http://[2001:db8::abcd]", "2001:db8::abcd", 80, "[2001:db8::abcd]"),
+        ("https://[2001:db8::abcd]", "2001:db8::abcd", 443, "[2001:db8::abcd]"),
+    ],
+)
+def test_an_ipv6_data_url_without_a_port_connects_and_keeps_its_connection(
+    server,
+    client,
+    monkeypatch,
+    url,
+    expected_host,
+    expected_port,
+    expected_header,
+):
+    connect = Client._connect
+    seen = []
+
+    def record_connect(host, port, deadline):
+        seen.append((host, port))
+        return connect("127.0.0.1", server.port, deadline)
+
+    monkeypatch.setattr(ssl, "create_default_context", TlsThatWrapsNothing)
+    monkeypatch.setattr(Client, "_connect", staticmethod(record_connect))
+    monkeypatch.setenv("HIREFIRE_DATA_URL", url)
+
+    client.submit_samples("[]")
+    client.submit_samples("[]")
+
+    assert seen == [(expected_host, expected_port)]
+    assert server.accepted == 1
+    assert len(server.requests) == 2
+    assert server.requests[0].header("Host") == expected_header
+
+
 def test_a_kept_connection_is_reused_for_the_whole_keep_alive_time_and_not_after(
     server, client, monkeypatch
 ):
