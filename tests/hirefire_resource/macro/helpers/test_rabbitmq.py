@@ -36,5 +36,23 @@ def test_other_errors_are_not_treated_as_a_missing_queue(caplog):
         )
         is False
     )
+    assert (
+        rabbitmq_queue_missing(
+            FakeChannelError(
+                404,
+                "NOT_FOUND - home node 'rabbit@b' of durable queue "
+                "'no queue jobs' in vhost '/' is down or inaccessible",
+            ),
+            "no queue jobs",
+        )
+        is False
+    )
+    assert (
+        rabbitmq_queue_missing(
+            FakeChannelError(404, "NOT_FOUND - no exchange 'no queue jobs'"),
+            "no queue jobs",
+        )
+        is False
+    )
     assert rabbitmq_queue_missing(RuntimeError("boom"), "q") is False
     assert caplog.records == []

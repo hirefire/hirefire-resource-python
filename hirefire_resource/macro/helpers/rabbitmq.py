@@ -4,7 +4,8 @@ from hirefire_resource.log import quote
 def rabbitmq_queue_missing(error: object, queue: str) -> bool:
     if getattr(error, "reply_code", None) != 404:
         return False
-    if "no queue " not in str(getattr(error, "reply_text", None) or ""):
+    reply_text = str(getattr(error, "reply_text", None) or "")
+    if not reply_text.startswith("NOT_FOUND - no queue "):
         return False
     from hirefire_resource.hirefire import HireFire
 
