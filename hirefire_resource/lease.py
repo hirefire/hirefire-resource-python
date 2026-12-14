@@ -17,6 +17,10 @@ if TYPE_CHECKING:
     from hirefire_resource.configuration import Configuration
 
 
+def _reject_constant(token: str) -> Any:
+    raise ValueError(f"Invalid JSON constant: {token}")
+
+
 class Lease:
     @dataclass(frozen=True)
     class GrantBody:
@@ -195,7 +199,7 @@ class Lease:
             return self._empty_grant_body()
 
         try:
-            payload = json.loads(body)
+            payload = json.loads(body, parse_constant=_reject_constant)
         except (TypeError, ValueError, RecursionError):
             return self._ignore_plan("was not valid JSON")
         if not isinstance(payload, dict):

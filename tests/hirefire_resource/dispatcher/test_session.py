@@ -621,6 +621,70 @@ def test_a_trace_that_was_stripped_is_not_sent_with_a_later_payload(session):
 
 
 @mocketize
+def test_overflowing_float_in_lease_options_ships_valid_json_trace(session):
+    Entry.single_register(
+        Entry.POST,
+        LEASE_URL,
+        status=200,
+        headers={
+            "HireFire-Lease-Granted": "true",
+            "HireFire-Sample-Frequency": "15",
+            "HireFire-Lease-TTL": "15",
+        },
+        body=(
+            '{"version":1,"trace":true,"job_queues":'
+            '[{"name":"worker","strategy":"jql","options":{"big":1e1000}}]}'
+        ),
+    )
+    Entry.single_register(Entry.POST, INGEST_URL, status=200)
+    HireFire.configuration.dyno("worker", lambda: 7)
+
+    with freeze_time(at(1000)):
+        job_queue_pass(session)
+        session.report()
+
+    sent_body = ingest_texts()[-1]
+    assert "Infinity" not in sent_body
+    parsed = json.loads(sent_body)
+    assert parsed[0]["sample_trace"]["ops"][0]["options"] == {"big": None}
+    assert session._pending_sample_trace is None
+
+
+@mocketize
+@pytest.mark.parametrize(
+    "bad_trace",
+    [
+        {"wave_ms": float("nan"), "ops": []},
+        {"wave_ms": 1.0, "ops": [object()]},
+        (lambda c: (c.append(c), {"wave_ms": 1.0, "ops": c})[1])([]),
+    ],
+)
+def test_unencodable_trace_falls_back_to_shipping_metrics_without_trace(
+    bad_trace, session
+):
+    stub_lease(granted=True, trace=True)
+    Entry.single_register(Entry.POST, INGEST_URL, status=200)
+    configure_workers_only()
+
+    with patch.object(Sampler, "round", return_value=bad_trace):
+        with freeze_time(at(1000)):
+            job_queue_pass(session)
+            HireFire.configuration.buffer.sample("worker", "jql", 5)
+            session.report()
+
+    sent_body = ingest_texts()[-1]
+    assert sent_body == '[{"name":"worker","metrics":{"jql":{"1000":5}}}]'
+    assert session._pending_sample_trace is None
+
+
+def test_encode_reraises_encoding_errors_without_a_trace(session):
+    with pytest.raises(ValueError):
+        session._encode(
+            [{"name": "worker", "metrics": {"jql": {"1000": float("nan")}}}]
+        )
+
+
+@mocketize
 def test_a_trace_sent_with_a_payload_the_server_rejects_as_too_large_is_not_sent_again(
     session,
 ):

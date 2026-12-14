@@ -759,6 +759,30 @@ def test_invalid_json_grant_body_is_ignored(caplog):
 
 
 @mocketize
+@pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity"])
+def test_non_rfc_json_constants_in_grant_body_are_ignored(token, caplog):
+    Entry.single_register(
+        Entry.POST,
+        LEASE_URL,
+        status=200,
+        headers={
+            "HireFire-Lease-Granted": "true",
+            "HireFire-Sample-Frequency": "15",
+        },
+        body=(
+            '{"version":1,"trace":true,"job_queues":'
+            '[{"name":"worker","strategy":"jql","options":{"limit":' + token + "}}]}"
+        ),
+    )
+    lease = Lease(HireFire.configuration)
+    lease.request_if_due(hold=lambda _plan: True)
+    assert lease.granted()
+    assert lease.job_queues == []
+    assert lease.trace() is False
+    assert "not valid JSON" in caplog.text
+
+
+@mocketize
 def test_a_grant_body_nested_too_deep_to_parse_replaces_the_plan_with_an_empty_one(
     caplog,
 ):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 from typing import Any, TypeVar
@@ -10,6 +11,8 @@ T = TypeVar("T")
 
 
 class Probe:
+    MAX_DEPTH = 16
+
     def __init__(self) -> None:
         self._start = time.monotonic()
         self._ops: list[dict[str, Any]] = []
@@ -35,11 +38,11 @@ class Probe:
         adapter = entry.get("adapter")
         self._ops.append(
             {
-                "adapter": None if adapter == "" else adapter,
+                "adapter": None if adapter == "" else _json_safe(adapter),
                 "strategy": "" if strategy is None else str(strategy),
-                "queues": queues if isinstance(queues, list) else [],
-                "options": options if isinstance(options, dict) else {},
-                "ms": round(float(ms), 3),
+                "queues": _json_safe(queues) if isinstance(queues, list) else [],
+                "options": _json_safe(options) if isinstance(options, dict) else {},
+                "ms": _json_safe(round(float(ms), 3)),
             }
         )
         return self
@@ -72,3 +75,17 @@ class Probe:
 
     def _elapsed_ms(self, from_time: float) -> float:
         return round((time.monotonic() - from_time) * 1000.0, 3)
+
+
+def _json_safe(value: Any, depth: int = 0) -> Any:
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if depth >= Probe.MAX_DEPTH:
+        return None
+    if isinstance(value, list):
+        return [_json_safe(item, depth + 1) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item, depth + 1) for key, item in value.items()}
+    return None

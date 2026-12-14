@@ -322,11 +322,20 @@ class Session:
             self._dispatch_failures.failed(error)
 
     def _encode(self, entries: list[dict[str, Any]]) -> str:
-        body = json.dumps(entries, separators=(",", ":"))
+        try:
+            body = json.dumps(entries, separators=(",", ":"), allow_nan=False)
+        except (ValueError, TypeError, RecursionError):
+            if not payload.traced(entries):
+                raise
+            return json.dumps(
+                payload.without_trace(entries), separators=(",", ":"), allow_nan=False
+            )
         if len(body) <= self.PAYLOAD_SIZE_LIMIT or not payload.traced(entries):
             return body
 
-        return json.dumps(payload.without_trace(entries), separators=(",", ":"))
+        return json.dumps(
+            payload.without_trace(entries), separators=(",", ":"), allow_nan=False
+        )
 
     def _submit(self, body: str, watermark: int | None, trace: Trace | None) -> None:
         if verbose():

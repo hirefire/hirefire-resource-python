@@ -1,3 +1,4 @@
+import json
 import logging
 import time
 
@@ -247,3 +248,68 @@ def test_times_are_milliseconds_with_three_decimal_places(monkeypatch):
     payload = probe.finish()
     assert payload["ops"][0]["ms"] == 12.346
     assert payload["wave_ms"] == 1012.346
+
+
+def test_record_sanitizes_non_finite_floats_and_non_json_values():
+    probe = Probe.start()
+    probe.record(
+        {
+            "adapter": "celery",
+            "strategy": "jql",
+            "queues": ["default", float("inf"), float("-inf"), float("nan"), object()],
+            "options": {
+                "inf": float("inf"),
+                "ninf": float("-inf"),
+                "nan": float("nan"),
+                "nested": [1, 2.5, True, None, {"bad": float("nan")}],
+                "custom": object(),
+            },
+        },
+        1.5,
+    )
+
+    payload = probe.finish()
+    op = payload["ops"][0]
+    assert op["queues"] == ["default", None, None, None, None]
+    assert op["options"] == {
+        "inf": None,
+        "ninf": None,
+        "nan": None,
+        "nested": [1, 2.5, True, None, {"bad": None}],
+        "custom": None,
+    }
+    json.dumps(payload, allow_nan=False)
+
+
+def test_record_caps_nesting_depth_and_handles_cycles():
+    deep: dict = {}
+    cursor = deep
+    for _ in range(30):
+        nxt: dict = {}
+        cursor["nested"] = nxt
+        cursor = nxt
+
+    cyclic: list = []
+    cyclic.append(cyclic)
+
+    probe = Probe.start()
+    probe.record(
+        {
+            "adapter": "celery",
+            "strategy": "jql",
+            "queues": cyclic,
+            "options": deep,
+        },
+        1.0,
+    )
+
+    payload = probe.finish()
+    encoded = json.dumps(payload, allow_nan=False)
+    assert isinstance(encoded, str)
+    depth = 0
+    node = payload["ops"][0]["options"]
+    while isinstance(node, dict) and "nested" in node:
+        depth += 1
+        node = node["nested"]
+    assert depth <= Probe.MAX_DEPTH
+    assert node is None
