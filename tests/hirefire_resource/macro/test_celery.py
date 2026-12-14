@@ -2323,6 +2323,7 @@ def test_the_key_of_the_oldest_task_has_the_prefix_that_the_client_does_not_add(
     with_prefix = {"global_keyprefix": "app:"}
     assert celery_macro._list_key(channel("LLEN", **with_prefix), "q") == "app:q"
     assert celery_macro._list_key(channel("LRANGE", **with_prefix), "q") == "q"
+    assert celery_macro._list_key(channel("LLEN", global_keyprefix=None), "q") == "q"
     assert celery_macro._list_key(channel("LLEN"), "q") == "q"
     assert celery_macro._list_key(SimpleNamespace(client=object()), "q") == "q"
 

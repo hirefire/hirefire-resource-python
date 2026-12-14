@@ -352,7 +352,8 @@ def run_at_header_signal(
 def _list_key(channel: Any, queue: str) -> str:
     if "LRANGE" in getattr(channel.client, "PREFIXED_SIMPLE_COMMANDS", ()):
         return queue
-    return f"{getattr(channel, 'global_keyprefix', '')}{queue}"
+    prefix = getattr(channel, "global_keyprefix", None) or ""
+    return f"{prefix}{queue}"
 
 
 def _job_queue_latency_redis(channel: Any, queue: str) -> float:
