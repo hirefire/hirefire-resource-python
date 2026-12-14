@@ -1,4 +1,5 @@
 import email.message
+import errno
 import http.client
 import io
 import os
@@ -405,6 +406,40 @@ def test_connects_to_the_next_address_when_the_first_refuses(
             for address in (refusing, server.address)
         ],
     )
+
+    assert client.submit_samples(PAYLOAD).ok()
+    assert server.accepted == 1
+
+
+def test_falls_back_to_ipv4_when_creating_an_ipv6_socket_fails(
+    server, client, monkeypatch
+):
+    real_socket = socket.socket
+
+    def without_ipv6(family, kind, protocol):
+        if family == socket.AF_INET6:
+            raise OSError(errno.EAFNOSUPPORT, "Address family not supported")
+        return real_socket(family, kind, protocol)
+
+    namespace = SimpleNamespace(**vars(socket))
+    namespace.socket = without_ipv6
+    namespace.getaddrinfo = lambda *args, **kwargs: [
+        (
+            socket.AF_INET6,
+            socket.SOCK_STREAM,
+            socket.IPPROTO_TCP,
+            "",
+            ("::1", server.port, 0, 0),
+        ),
+        (
+            socket.AF_INET,
+            socket.SOCK_STREAM,
+            socket.IPPROTO_TCP,
+            "",
+            server.address,
+        ),
+    ]
+    monkeypatch.setattr(client_module, "socket", namespace)
 
     assert client.submit_samples(PAYLOAD).ok()
     assert server.accepted == 1

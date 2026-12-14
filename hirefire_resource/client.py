@@ -301,14 +301,16 @@ class Client:
             addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         failure = OSError(f"No address found for {host}.")
         for family, kind, protocol, _name, address in addresses:
-            sock = socket.socket(family, kind, protocol)
+            sock: socket.socket | None = None
             try:
+                sock = socket.socket(family, kind, protocol)
                 deadline.apply(sock)
                 sock.connect(address)
                 sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 return sock
             except OSError as error:
-                sock.close()
+                if sock is not None:
+                    sock.close()
                 failure = error
         raise failure
 
