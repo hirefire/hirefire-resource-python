@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import threading
 from decimal import Decimal
@@ -148,6 +149,46 @@ def test_an_async_local_sampler_that_raises_is_logged(config, sampler, caplog):
     assert sampled(config) == {}
     assert log_messages(caplog) == [
         '[HireFire] The sampler for "worker" raised RuntimeError: Redis down'
+    ]
+
+
+def test_an_async_local_sampler_that_cancels_is_logged_and_the_next_entry_is_sampled(
+    config, sampler, caplog
+):
+    async def cancelled():
+        task = asyncio.current_task()
+        assert task is not None
+        task.cancel()
+        await asyncio.sleep(0)
+        return 1
+
+    config.dyno("worker", cancelled)
+    config.dyno("mailer", lambda: 18)
+
+    trace = sampler.round([LOCAL, {"name": "mailer", "strategy": "jql"}], always)
+
+    assert sampled(config) == {"mailer": {"jql": [18]}}
+    assert len(trace["ops"]) == 2
+    assert log_messages(caplog) == [
+        '[HireFire] The sampler for "worker" raised CancelledError: '
+    ]
+
+
+def test_a_hook_that_raises_cancelled_error_is_logged_and_the_next_entry_is_sampled(
+    config, sampler, load_macros, caplog
+):
+    load_macros(
+        rq=fake_macro(
+            supports_plan_strategy=raises(asyncio.CancelledError("cancelled"))
+        ),
+        celery=fake_macro(job_queue_size=lambda *queues, **options: 2),
+    )
+
+    sampler.round([RQ_SIZE, {**RQ_SIZE, "name": "mailer", "adapter": "celery"}], always)
+
+    assert sampled(config) == {"mailer": {"jqs": [2]}}
+    assert log_messages(caplog) == [
+        '[HireFire] Plan sampler for "worker" raised CancelledError: cancelled'
     ]
 
 

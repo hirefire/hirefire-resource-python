@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -51,7 +52,7 @@ class Sampler:
                 self._sample_local(entry, live)
             else:
                 self._sample_adapter(entry, live)
-        except Exception as error:
+        except (Exception, asyncio.CancelledError) as error:
             self._log_raised("Plan sampler", str(raw.get("name")), error)
 
     def _sample_local(self, entry: Entry, live: Callable[[], bool]) -> None:
@@ -136,10 +137,10 @@ class Sampler:
                 )
         except SampleNotReadyError:
             return
-        except Exception as error:
+        except (Exception, asyncio.CancelledError) as error:
             self._log_raised(label, name, error)
 
-    def _log_raised(self, label: str, name: str, error: Exception) -> None:
+    def _log_raised(self, label: str, name: str, error: BaseException) -> None:
         safe_log(
             self._logger(),
             "error",
