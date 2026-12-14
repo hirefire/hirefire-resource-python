@@ -388,6 +388,22 @@ def test_drops_a_negative_request_start():
     assert calculate_request_queue_time("-1700000000250") is None
 
 
+def test_ignores_non_ascii_digits_in_request_start():
+    with freeze_time(at(1_700_000_001)):
+        assert (
+            calculate_request_queue_time(
+                "t=\u0661\u0667\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660"
+            )
+            is None
+        )
+        assert (
+            calculate_request_queue_time(
+                "\uff11\uff17\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10"
+            )
+            is None
+        )
+
+
 def test_the_first_request_of_a_uwsgi_worker_starts_the_dispatcher_its_parent_did_not(
     set_HIREFIRE_TOKEN, monkeypatch
 ):

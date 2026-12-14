@@ -11,7 +11,9 @@ from hirefire_resource.utility import round_half_up
 MEASURED = "hirefire.measured"
 REQUEST_QUEUE_TIME_LIMIT = 60_000
 
-_LEADING_NUMBER = re.compile(r"\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)")
+_LEADING_NUMBER = re.compile(
+    r"\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)", re.ASCII
+)
 
 
 def mark_measured(mapping: object) -> bool:
