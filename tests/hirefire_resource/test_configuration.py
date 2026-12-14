@@ -369,21 +369,28 @@ def test_heroku_config_var_conflict_warned_only_once(config, monkeypatch, caplog
     monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web")
     config.active_cpu_sources()
     config.http_name()
-    assert caplog.text.count("app-wide") == 1
+    assert [record.getMessage() for record in caplog.records] == [
+        "[HireFire] HIREFIRE_SERVICE_NAME (web) does not match the Heroku DYNO "
+        "prefix (worker). Heroku config vars are app-wide, so this makes every "
+        "dyno identify as the same name. Set it inline per process in the "
+        "Procfile, or unset it to use automatic detection."
+    ]
 
 
-def test_heroku_config_var_conflict_warning_quotes_and_keeps_names_on_one_line(
+def test_heroku_config_var_conflict_warning_keeps_names_on_one_line(
     config, monkeypatch, caplog
 ):
-    monkeypatch.setenv("DYNO", "worker\nforged.1")
-    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web\r\nforged")
+    monkeypatch.setenv("DYNO", "worker\n\x1bforged.1")
+    monkeypatch.setenv("HIREFIRE_SERVICE_NAME", "web\r\n\u2028forged")
     config.active_cpu_sources()
     messages = [record.getMessage() for record in caplog.records]
     assert len(messages) == 1
     assert "\n" not in messages[0]
     assert "\r" not in messages[0]
-    assert '"web\\r\\nforged"' in messages[0]
-    assert '"worker\\nforged"' in messages[0]
+    assert "\x1b" not in messages[0]
+    assert "\u2028" not in messages[0]
+    assert "HIREFIRE_SERVICE_NAME (web\\r\\n\\u2028forged)" in messages[0]
+    assert "Heroku DYNO prefix (worker\\n\\x1bforged)" in messages[0]
 
 
 def test_a_handover_applies_only_to_a_platform_web_process_that_has_not_served_a_request(

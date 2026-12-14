@@ -6,7 +6,7 @@ from hirefire_resource._types import Sampler
 from hirefire_resource.buffer import Buffer
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.errors import DuplicateDynoError, MissingSamplerError
-from hirefire_resource.log import Once, quote
+from hirefire_resource.log import Once, on_one_line, quote
 from hirefire_resource.requests import Requests
 from hirefire_resource.source.cpu import CPU
 from hirefire_resource.source.http import HTTP
@@ -273,8 +273,10 @@ class Configuration:
             "warning",
             "heroku_conflict",
             lambda: (
-                f"[HireFire] HIREFIRE_SERVICE_NAME ({quote(identity.explicit())}) does not "
-                f"match the Heroku DYNO prefix ({quote(identity.heroku_dyno())}). Heroku "
+                "[HireFire] HIREFIRE_SERVICE_NAME "
+                f"({on_one_line(identity.explicit() or '')}) does not "
+                "match the Heroku DYNO prefix "
+                f"({on_one_line(identity.heroku_dyno() or '')}). Heroku "
                 "config vars are app-wide, so this makes every dyno identify as the "
                 "same name. Set it inline per process in the Procfile, or unset it "
                 "to use automatic detection."
