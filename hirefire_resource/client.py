@@ -286,8 +286,8 @@ class Client:
         sock = self._connect(connection.host, connection.port, deadline)
         if context is not None:
             try:
-                deadline.apply(sock)
                 with fork_guard.held():
+                    deadline.apply(sock)
                     sock = context.wrap_socket(sock, server_hostname=host)
             except BaseException:
                 sock.close()

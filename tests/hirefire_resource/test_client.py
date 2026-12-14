@@ -1022,6 +1022,32 @@ def test_a_socket_whose_tls_handshake_fails_is_closed(
     assert [sock.fileno() for sock in sockets] == [-1]
 
 
+def test_a_deadline_expired_while_waiting_for_fork_guard_skips_the_tls_handshake(
+    server, client, sockets, monkeypatch
+):
+    tls = TlsThatWrapsNothing()
+    clock = [1000.0]
+
+    class Guard:
+        def __enter__(self):
+            if sockets:
+                clock[0] += Client.TIMEOUT + 1
+
+        def __exit__(self, *_exc):
+            pass
+
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(ssl, "create_default_context", lambda: tls)
+    monkeypatch.setattr(client_module.fork_guard, "held", Guard)
+    monkeypatch.setenv("HIREFIRE_DATA_URL", f"https://127.0.0.1:{server.port}")
+
+    with pytest.raises(RequestError, match="Request timed out."):
+        client.submit_samples("[]")
+
+    assert tls.log == []
+    assert [sock.fileno() for sock in sockets] == [-1]
+
+
 def test_a_connection_is_opened_with_the_delay_of_small_writes_off(
     server, client, sockets
 ):
