@@ -144,7 +144,7 @@ class HireFire:
         if not configuration.token:
             return
         plan.attach_macros(lambda: configuration.logger)
-        if identity.one_off():
+        if identity.one_off() or _forked_for_a_job():
             return
         if host.uwsgi_parent():
             configuration.once.log(

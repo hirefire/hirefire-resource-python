@@ -694,6 +694,35 @@ def fork_from_module(name, report, depth=0):
     return namespace["fork"](report)
 
 
+def call_from_module(name, action):
+    namespace = {"__name__": name, "action": action}
+    exec("def run():\n    return action()\n", namespace)
+    return namespace["run"]()
+
+
+@pytest.mark.parametrize("module", ["rq.worker", "billiard.popen_fork"])
+def test_boot_and_configure_inside_a_job_fork_do_not_start_the_dispatcher(
+    set_HIREFIRE_TOKEN, module
+):
+    call_from_module(module, HireFire.boot)
+    assert not HireFire.configuration.dispatcher.running()
+
+    def configure_dyno():
+        with HireFire.configure() as configuration:
+            configuration.dyno("worker", lambda: 1)
+
+    call_from_module(module, configure_dyno)
+    assert not HireFire.configuration.dispatcher.running()
+
+
+@pytest.mark.parametrize("module", ["rq", "rqueue", "billiards.pool", "app.rq.worker"])
+def test_boot_from_a_module_that_only_resembles_a_job_forker_starts_the_dispatcher(
+    set_HIREFIRE_TOKEN, module
+):
+    call_from_module(module, HireFire.boot)
+    assert HireFire.configuration.dispatcher.running()
+
+
 @pytest.mark.parametrize("module", ["rq.worker", "billiard.popen_fork"])
 def test_a_fork_that_rq_or_a_celery_pool_makes_is_no_handover(web_process, module):
     session = web_process._session
