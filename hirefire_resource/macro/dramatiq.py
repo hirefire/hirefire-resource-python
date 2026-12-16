@@ -193,9 +193,6 @@ def plan_connection_options() -> dict[str, Any]:
         out["broker_url"] = url
     elif _is_redis_broker(broker) or _is_rabbitmq_broker(broker):
         out["broker"] = broker
-    namespace = env.get("HIREFIRE_DRAMATIQ_NAMESPACE")
-    if namespace:
-        out["namespace"] = namespace
     return out
 
 

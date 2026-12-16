@@ -2620,30 +2620,23 @@ def test_plan_connection_options_empty_without_env():
     assert dramatiq_macro.plan_connection_options() == {}
 
 
-def test_plan_connection_options_namespace(monkeypatch):
-    monkeypatch.setenv("HIREFIRE_DRAMATIQ_NAMESPACE", "appns")
-    assert dramatiq_macro.plan_connection_options() == {"namespace": "appns"}
-
-
-def test_plan_connection_options_url_and_namespace(monkeypatch):
+def test_plan_connection_options_url_and_blank(monkeypatch):
     monkeypatch.setenv("HIREFIRE_DRAMATIQ_URL", "amqp://hf")
-    monkeypatch.setenv("HIREFIRE_DRAMATIQ_NAMESPACE", "appns")
-    assert dramatiq_macro.plan_connection_options() == {
-        "broker_url": "amqp://hf",
-        "namespace": "appns",
-    }
+    assert dramatiq_macro.plan_connection_options() == {"broker_url": "amqp://hf"}
 
-
-def test_plan_connection_options_ignore_blank(monkeypatch):
     monkeypatch.setenv("HIREFIRE_DRAMATIQ_URL", "   ")
-    monkeypatch.setenv("HIREFIRE_DRAMATIQ_NAMESPACE", "  ")
+    assert dramatiq_macro.plan_connection_options() == {}
+
+    monkeypatch.setenv("HIREFIRE_DRAMATIQ_URL", "")
     assert dramatiq_macro.plan_connection_options() == {}
 
 
-def test_plan_connection_options_blank_url_keeps_namespace(monkeypatch):
-    monkeypatch.setenv("HIREFIRE_DRAMATIQ_URL", "")
-    monkeypatch.setenv("HIREFIRE_DRAMATIQ_NAMESPACE", "kept")
-    assert dramatiq_macro.plan_connection_options() == {"namespace": "kept"}
+def test_plan_connection_options_do_not_inject_env_namespace(monkeypatch):
+    monkeypatch.setenv("HIREFIRE_DRAMATIQ_NAMESPACE", "appns")
+    assert dramatiq_macro.plan_connection_options() == {}
+
+    monkeypatch.setenv("HIREFIRE_DRAMATIQ_URL", "amqp://hf")
+    assert dramatiq_macro.plan_connection_options() == {"broker_url": "amqp://hf"}
 
 
 def test_sample_wave_hooks_open_and_close_dq_memo():
@@ -2692,16 +2685,65 @@ def test_a_plan_sample_reads_the_url_of_the_plan_before_the_broker_of_the_app(
     )
 
 
-def test_a_plan_sample_keeps_a_namespace_from_the_environment_beside_the_app_broker(
+def test_a_plan_sample_uses_the_app_broker_namespace_before_the_environment(
     global_broker, monkeypatch
 ):
-    broker = global_broker(RedisBroker(url=redis_url))
-    monkeypatch.setenv("HIREFIRE_DRAMATIQ_NAMESPACE", "appns")
+    broker = global_broker(RedisBroker(url=redis_url, namespace="appns"))
+    monkeypatch.setenv("HIREFIRE_DRAMATIQ_NAMESPACE", "envns")
 
-    assert dramatiq_macro.plan_connection_options() == {
-        "broker": broker,
-        "namespace": "appns",
-    }
+    assert dramatiq_macro.plan_connection_options() == {"broker": broker}
+    try:
+        broker.client.delete("appns:orders", "appns:orders.msgs")
+        broker.client.delete("envns:orders", "envns:orders.msgs")
+        broker.declare_queue("orders")
+        broker.enqueue(
+            Message(
+                queue_name="orders", actor_name="work", args=(), kwargs={}, options={}
+            )
+        )
+
+        sample_plan(
+            {
+                "name": "worker",
+                "adapter": "dramatiq",
+                "strategy": "jqs",
+                "queues": ["orders"],
+            }
+        )
+
+        assert list(
+            HireFire.configuration.buffer.flush()["worker"]["jqs"].values()
+        ) == [1]
+    finally:
+        broker.client.delete("appns:orders", "appns:orders.msgs")
+        broker.close()
+
+
+def test_a_plan_sample_uses_env_namespace_when_sampling_by_url(
+    global_broker, monkeypatch
+):
+    global_broker(None)
+    monkeypatch.setenv("HIREFIRE_DRAMATIQ_URL", redis_url)
+    monkeypatch.setenv("HIREFIRE_DRAMATIQ_NAMESPACE", "envns")
+    client = redis.Redis.from_url(redis_url)
+    try:
+        _seed_live(client, "orders", count=2, namespace="envns")
+
+        sample_plan(
+            {
+                "name": "worker",
+                "adapter": "dramatiq",
+                "strategy": "jqs",
+                "queues": ["orders"],
+            }
+        )
+
+        assert list(
+            HireFire.configuration.buffer.flush()["worker"]["jqs"].values()
+        ) == [2]
+    finally:
+        client.delete("envns:orders", "envns:orders.msgs")
+        client.close()
 
 
 @pytest.mark.parametrize("broker", [None, StubBroker()])
