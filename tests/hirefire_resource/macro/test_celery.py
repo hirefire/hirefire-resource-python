@@ -792,10 +792,11 @@ def test_a_rabbitmq_task_that_no_client_stamped_reads_as_no_latency_and_goes_bac
 
     class FakeChannel:
         def __init__(self):
+            self.messages = [Message()]
             self.sent = []
 
         def basic_get(self, queue):
-            return Message()
+            return self.messages.pop(0) if self.messages else None
 
         def send_method(self, method, format, arguments):
             self.sent.append((method, format, arguments))
@@ -850,10 +851,11 @@ def test_job_queue_latency_rabbitmq_requeues_after_parse_error():
 
     class FakeChannel:
         def __init__(self):
+            self.messages = [BrokenMessage()]
             self.sent = []
 
         def basic_get(self, queue):
-            return BrokenMessage()
+            return self.messages.pop(0) if self.messages else None
 
         def send_method(self, method, format, arguments):
             self.sent.append((method, format, arguments))
@@ -935,7 +937,18 @@ class _RabbitQueue:
     def __init__(self, *run_ats):
         self.messages = [
             SimpleNamespace(
-                headers={"run_at": run_at.isoformat()}, delivery_tag=tag + 1
+                headers=(
+                    {}
+                    if run_at is None
+                    else {
+                        "run_at": (
+                            run_at.isoformat()
+                            if isinstance(run_at, datetime)
+                            else run_at
+                        )
+                    }
+                ),
+                delivery_tag=tag + 1,
             )
             for tag, run_at in enumerate(run_ats)
         ]
@@ -983,24 +996,53 @@ def test_the_rabbitmq_latency_peeks_at_ten_tasks_at_most():
     assert channel.returned == list(range(1, 11))
 
 
-def test_a_task_without_a_due_time_counts_as_due_now():
+def test_a_task_without_a_due_time_is_skipped_in_favor_of_a_stamped_due_task():
+    since = datetime.now(UTC)
     client = _RedisList([_stamped(-9), '{"headers": {}}'])
 
     latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
 
-    assert_float_seconds(latency)
-    assert latency == 0
-    assert client.reads == [(-1, -1)]
+    _assert_latency(latency, 9, since)
+    assert client.reads == [(-1, -1), (-101, -2)]
 
 
-def test_a_task_whose_due_time_cannot_be_read_counts_as_due_now():
+def test_a_task_whose_due_time_cannot_be_read_is_skipped_in_favor_of_a_stamped_due_task():
+    since = datetime.now(UTC)
     client = _RedisList([_stamped(-9), '{"headers": {"run_at": "not a time"}}'])
+
+    latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
+
+    _assert_latency(latency, 9, since)
+    assert client.reads == [(-1, -1), (-101, -2)]
+
+
+def test_a_redis_queue_with_only_unstamped_or_unparseable_tasks_reads_zero():
+    client = _RedisList(['{"headers": {"run_at": "not a time"}}', '{"headers": {}}'])
 
     latency = _redis_list_latency(SimpleNamespace(client=client), "celery")
 
     assert_float_seconds(latency)
     assert latency == 0
-    assert client.reads == [(-1, -1)]
+
+
+def test_rabbitmq_latency_skips_unstamped_and_unparseable_tasks_and_returns_them():
+    now = datetime.now(UTC)
+    channel = _RabbitQueue(None, "not a time", now - timedelta(seconds=8))
+
+    latency = _job_queue_latency_rabbitmq(channel, "celery")
+
+    _assert_latency(latency, 8, now)
+    assert channel.returned == [1, 2, 3]
+
+
+def test_rabbitmq_queue_with_only_unstamped_tasks_reads_zero_and_returns_them():
+    channel = _RabbitQueue(None, "not a time")
+
+    latency = _job_queue_latency_rabbitmq(channel, "celery")
+
+    assert_float_seconds(latency)
+    assert latency == 0
+    assert channel.returned == [1, 2]
 
 
 def test_a_task_due_in_this_very_second_counts_as_due(monkeypatch):

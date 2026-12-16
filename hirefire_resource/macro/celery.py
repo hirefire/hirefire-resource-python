@@ -405,11 +405,11 @@ def _redis_run_at(raw: bytes | str) -> Any:
 
 def _due_latency(run_at: Any, now: float) -> float | None:
     if not run_at:
-        return 0.0
+        return None
     try:
         at = parse(run_at).timestamp()
     except Exception:
-        return 0.0
+        return None
     if at > now:
         return None
     return now - at
