@@ -12,7 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Automatic sampling for worker libraries configured in the HireFire UI without requiring a `config.dyno` sampler.
 - Automatic Request Queue Time and CPU Activity collection without `config.dyno("web")`, plus `HIREFIRE_SERVICE_NAME` to override the detected process name.
 - `HireFire.boot()` and `HireFire.reset()`, plus `config.token` to set the token in code (1.x read only `HIREFIRE_TOKEN`).
-- Dramatiq adapter (`job_queue_size`, `job_queue_latency`, and async variants for Redis and RabbitMQ) and `HIREFIRE_DRAMATIQ_NAMESPACE`, plus `HIREFIRE_CELERY_BROKER_URL`, `HIREFIRE_RQ_URL`, and `HIREFIRE_DRAMATIQ_URL` for UI-configured worker sampling.
+- Dramatiq adapter (`job_queue_size`, `job_queue_latency`, and async variants for Redis and RabbitMQ) with `HIREFIRE_DRAMATIQ_NAMESPACE`.
+- `HIREFIRE_CELERY_BROKER_URL`, `HIREFIRE_RQ_URL`, and `HIREFIRE_DRAMATIQ_URL` for UI-configured worker sampling.
 - `job_queue_working` and `async_job_queue_working` for RQ and Celery, `skip_working=True` on `job_queue_size`, and `celery_app` support on Celery `job_queue_latency` and `async_job_queue_latency`.
 - Support for Python 3.13 and 3.14, Django 5 and 6, Starlette 1, and RQ 2 and 3 (including `RQ_KEY_PREFIX` on RQ 3+).
 - Inline PEP 484 type hints with a `py.typed` marker (PEP 561), plus public error classes in `hirefire_resource.errors` (`MissingSamplerError`, `DuplicateDynoError`, `SampleIncompleteError`, and `SampleNotReadyError`).
@@ -40,11 +41,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Web processes exit cleanly on shutdown without hanging on the dispatcher thread, duplicate middleware instances measure each request once, and malformed request-start headers no longer raise during requests.
+- Web processes exit cleanly on shutdown without hanging on the dispatcher thread.
+- Duplicate middleware instances measure each request once, and malformed request-start headers no longer raise during requests.
 - `config.dyno` samplers can return `Decimal` or `Fraction` values (1.x failed to serialize them).
-- Celery Redis and RabbitMQ sampling: 5-second broker timeouts, immediate single retry on connection reset, priority-queue and `task_protocol = 1` support, native delayed delivery and future ETA handling, quorum queue latency without triggering delivery limits, `broker_url` precedence over `CELERY_BROKER_URL`, and proper failure reporting when the broker is down.
+- Celery sampling sets 5-second broker timeouts, retries `ConnectionResetError` once without sleeping, honors explicit `broker_url` over `CELERY_BROKER_URL`, and raises `OperationalError` when the broker is unreachable instead of returning `0`.
+- Celery Redis and RabbitMQ sampling handles priority queues, `task_protocol = 1`, native delayed delivery, future ETAs, and quorum-queue latency peeks without hitting delivery limits.
 - Celery and Dramatiq on RabbitMQ log a one-time warning for missing queues (counted as `0`) while failing on other channel errors.
-- RQ sampling: 5-second Redis timeout, reading RQ's registered queue set instead of scanning with `KEYS`, preserving queue names containing colons, automatic TLS compatibility for `rediss://` on Heroku unless `ssl_cert_reqs` is set, and skipping unreadable job timestamps.
+- RQ sampling sets a 5-second Redis timeout, reads RQ's registered queue set instead of scanning with `KEYS`, preserves queue names containing colons, skips unreadable job timestamps, and connects to `rediss://` on Heroku without certificate verification unless `ssl_cert_reqs` is set.
 
 ## [1.0.4] - 2026-01-09
 
