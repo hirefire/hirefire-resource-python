@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Breaking: Metrics are sent over HTTPS to `data.hirefire.io` from every web and worker process that collects them (1.x sent request queue time to `logdrain.hirefire.io` and answered inbound polls). Apps with restricted outbound traffic must allow `data.hirefire.io`.
 - Breaking: Flask and Quart middleware wrap the inner app (`app.wsgi_app = HireFireMiddleware(app.wsgi_app)` and `app.asgi_app = HireFireMiddleware(app.asgi_app)`) instead of the app object directly.
 - Breaking: `config.dyno` samplers run on a background thread in one process at a time (including workers), take keyword parameter `sampler` instead of `proc` (positional calls are unaffected), must return a non-negative number or plain numeric string, and allow only one sampler per case-insensitive dyno name (duplicates raise `DuplicateDynoError`).
+- Breaking: Request queue times above 60 seconds are clamped to 60 seconds instead of passing through uncapped.
 - Breaking: Async `config.dyno` samplers are awaited on the metrics thread in a dedicated event loop rather than the app's event loop, so they cannot reuse clients bound to the app's loop.
 - Breaking: Celery `job_queue_size` polls worker-held tasks on a background thread every 5 seconds and raises `SampleNotReadyError` or `SampleIncompleteError` when no recent count is available (pass `skip_working=True` for waiting tasks only).
 - Breaking: RQ `job_queue_size` now includes running jobs by default (pass `skip_working=True` for waiting jobs only).
@@ -44,9 +45,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Web processes exit cleanly on shutdown without hanging on the dispatcher thread.
 - Duplicate middleware instances measure each request once, and malformed request-start headers no longer raise during requests.
 - `config.dyno` samplers can return `Decimal` or `Fraction` values (1.x failed to serialize them).
-- Celery sampling sets 5-second broker timeouts, retries `ConnectionResetError` once without sleeping, honors explicit `broker_url` over `CELERY_BROKER_URL`, and raises `OperationalError` when the broker is unreachable instead of returning `0`.
+- Celery sampling retries `ConnectionResetError` once without sleeping, honors explicit `broker_url` over `CELERY_BROKER_URL`, and, when `celery_app` is not passed, sets 5-second broker timeouts and raises `OperationalError` when the broker is unreachable.
 - Celery Redis and RabbitMQ sampling handles priority queues, `task_protocol = 1`, native delayed delivery, future ETAs, and quorum-queue latency peeks without hitting delivery limits.
-- Celery and Dramatiq on RabbitMQ log a one-time warning for missing queues (counted as `0`) while failing on other channel errors.
+- Celery on RabbitMQ logs a one-time warning for missing queues (counted as `0`) while failing on other channel errors.
 - RQ sampling sets a 5-second Redis timeout, reads RQ's registered queue set instead of scanning with `KEYS`, preserves queue names containing colons, skips unreadable job timestamps, and connects to `rediss://` on Heroku without certificate verification unless `ssl_cert_reqs` is set.
 
 ## [1.0.4] - 2026-01-09
