@@ -715,7 +715,19 @@ def test_boot_and_configure_inside_a_job_fork_do_not_start_the_dispatcher(
     assert not HireFire.configuration.dispatcher.running()
 
 
-@pytest.mark.parametrize("module", ["rq", "rqueue", "billiards.pool", "app.rq.worker"])
+@pytest.mark.parametrize(
+    "module",
+    [
+        "rq",
+        "rq.cli.helpers",
+        "rq.cli.workers",
+        "rq.utils",
+        "rq.cron",
+        "rqueue",
+        "billiards.pool",
+        "app.rq.worker",
+    ],
+)
 def test_boot_from_a_module_that_only_resembles_a_job_forker_starts_the_dispatcher(
     set_HIREFIRE_TOKEN, module
 ):
@@ -744,7 +756,19 @@ def test_a_fork_far_below_a_frame_of_rq_is_still_no_handover(web_process):
     assert web_process.running()
 
 
-@pytest.mark.parametrize("module", ["rq", "rqueue", "billiards.pool", "app.rq.worker"])
+@pytest.mark.parametrize(
+    "module",
+    [
+        "rq",
+        "rq.cli.helpers",
+        "rq.cli.workers",
+        "rq.utils",
+        "rq.cron",
+        "rqueue",
+        "billiards.pool",
+        "app.rq.worker",
+    ],
+)
 def test_a_fork_from_a_module_that_only_resembles_a_job_forker_is_a_handover(
     web_process, module
 ):

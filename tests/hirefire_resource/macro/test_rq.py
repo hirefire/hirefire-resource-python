@@ -28,6 +28,7 @@ from hirefire_resource.macro.rq import (
 )
 from hirefire_resource.plan import hooks
 from tests.helpers import (
+    HIREFIRE_TOKEN,
     assert_float_seconds,
     assert_integer_count,
     missing_public_names,
@@ -1061,3 +1062,29 @@ def test_plan_source_is_the_url_a_plan_sample_reads_without_its_credentials(
     assert macro.plan_source(redis_url="redis://hf/1?password=secret") == (
         "redis://hf/1"
     )
+
+
+def test_rq_worker_cli_config_starts_dispatcher(tmp_path):
+    (tmp_path / "settings.py").write_text(
+        "import os\n"
+        "from hirefire_resource import HireFire\n"
+        "REDIS_URL = os.environ['REDIS_URL']\n"
+        "HireFire.boot()\n"
+        "print(f'RUNNING={HireFire.configuration.dispatcher.running()}', flush=True)\n"
+    )
+    rq_bin = os.path.join(os.path.dirname(sys.executable), "rq")
+    result = subprocess.run(
+        [rq_bin, "worker", "-c", "settings", "--burst", "default"],
+        env={
+            **os.environ,
+            "PYTHONPATH": str(tmp_path),
+            "REDIS_URL": redis_url,
+            "HIREFIRE_TOKEN": HIREFIRE_TOKEN,
+            "HIREFIRE_DATA_URL": "http://127.0.0.1:9",
+            "DYNO": "worker.1",
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr

@@ -232,7 +232,7 @@ class HireFire:
         return True
 
 
-_JOB_FORKERS = ("rq.", "billiard.")
+_JOB_FORKERS = ("rq.worker", "billiard.")
 
 
 def _forked_for_a_job() -> bool:
