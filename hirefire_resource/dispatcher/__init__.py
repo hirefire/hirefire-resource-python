@@ -8,8 +8,7 @@ from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.log import format_error, safe_log
 
 if TYPE_CHECKING:
-    import logging
-
+    from hirefire_resource._types import LoggerLike
     from hirefire_resource.configuration import Configuration
 
 
@@ -139,5 +138,5 @@ class Dispatcher:
         session = self._session
         return self._pid == os.getpid() and session is not None and session.alive()
 
-    def _logger(self) -> "logging.Logger":
+    def _logger(self) -> "LoggerLike":
         return self._configuration.logger

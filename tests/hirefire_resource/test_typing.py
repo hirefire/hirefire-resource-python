@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import get_args
 
 import hirefire_resource
-from hirefire_resource._types import Sampler, SampleValue
+from hirefire_resource._types import LoggerLike, Sampler, SampleValue
 from hirefire_resource.configuration import Configuration
 from hirefire_resource.hirefire import HireFire
 from hirefire_resource.source.job_queue import JobQueue
@@ -50,12 +50,27 @@ def test_sampler_and_job_queue_accept_decimal_and_fraction():
     assert hints["return"] == SampleValue
 
 
-def test_configuration_logger_setter_accepts_none():
+def test_configuration_logger_setter_accepts_logger_like_and_none():
     setter = Configuration.logger.fset
     assert setter is not None
     hints = inspect.get_annotations(setter)
-    assert hints["value"] == logging.Logger | None
+    assert hints["value"] == LoggerLike | None
     assert hints["return"] is None
+
+    class CustomLogger:
+        def info(self, msg: str) -> None:
+            pass
+
+        def warning(self, msg: str) -> None:
+            pass
+
+        def error(self, msg: str) -> None:
+            pass
+
+    configuration = Configuration()
+    configuration.logger = logging.getLogger("hirefire_resource.test_typing")
+    configuration.logger = CustomLogger()
+    configuration.logger = None
 
 
 def test_job_queue_macros_have_inline_annotations_in_source():

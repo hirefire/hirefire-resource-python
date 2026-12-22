@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from hirefire_resource import host, identity, plan
+from hirefire_resource._types import LoggerLike
 from hirefire_resource.configuration import Configuration
 from hirefire_resource.dispatcher.session import Session
 from hirefire_resource.log import format_error, safe_log
@@ -204,7 +205,7 @@ class HireFire:
             return True
 
     @classmethod
-    def _logger(cls) -> logging.Logger:
+    def _logger(cls) -> LoggerLike:
         configuration = cls._configuration
         return (
             configuration.logger

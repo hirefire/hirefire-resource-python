@@ -2,7 +2,7 @@ import logging
 import threading
 
 from hirefire_resource import env, identity
-from hirefire_resource._types import Sampler
+from hirefire_resource._types import LoggerLike, Sampler
 from hirefire_resource.buffer import Buffer
 from hirefire_resource.dispatcher import Dispatcher
 from hirefire_resource.errors import DuplicateDynoError, MissingSamplerError
@@ -28,7 +28,7 @@ class Configuration:
         self._requests: Requests | None = None
         self._dispatcher: Dispatcher | None = None
         self._token: str | None = None
-        self._logger: logging.Logger | None = None
+        self._logger: LoggerLike | None = None
         self._mutex = threading.Lock()
         self._always_on_cpu: CPU | None = None
         self._always_on_http: HTTP | None = None
@@ -50,11 +50,11 @@ class Configuration:
             self._request_source_generation += 1
 
     @property
-    def logger(self) -> logging.Logger:
+    def logger(self) -> LoggerLike:
         return self._logger or logging.getLogger("hirefire_resource")
 
     @logger.setter
-    def logger(self, value: logging.Logger | None) -> None:
+    def logger(self, value: LoggerLike | None) -> None:
         self._logger = value
 
     def dyno(self, name: str, sampler: Sampler | None = None) -> None:

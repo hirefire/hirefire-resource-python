@@ -14,8 +14,7 @@ from hirefire_resource.sampler import Sampler
 from hirefire_resource.strategy import RQT
 
 if TYPE_CHECKING:
-    import logging
-
+    from hirefire_resource._types import LoggerLike
     from hirefire_resource.buffer import Buffer
     from hirefire_resource.configuration import Configuration
 
@@ -424,5 +423,5 @@ class Session:
     def _buffer(self) -> "Buffer":
         return self._configuration.buffer
 
-    def _logger(self) -> "logging.Logger":
+    def _logger(self) -> "LoggerLike":
         return self._configuration.logger
