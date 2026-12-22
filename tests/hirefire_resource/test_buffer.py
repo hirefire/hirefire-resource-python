@@ -212,6 +212,7 @@ def test_repopulate_skips_non_hash_and_non_positive_count():
 def test_concurrent_sample_flush_and_repopulate():
     buffer = Buffer()
     errors = []
+    flushed = []
     lock = threading.Lock()
 
     def worker(i):
@@ -225,7 +226,9 @@ def test_concurrent_sample_flush_and_repopulate():
                         "web", "rqt", {int(time.time()): {"sum": float(i), "count": 1}}
                     )
                 if j % 17 == 0:
-                    buffer.flush()
+                    data = buffer.flush()
+                    with lock:
+                        flushed.append(data)
         except Exception as exc:
             with lock:
                 errors.append(exc)
@@ -237,8 +240,13 @@ def test_concurrent_sample_flush_and_repopulate():
         thread.join()
 
     assert errors == []
-    data = buffer.flush()
-    assert isinstance(data, dict)
+    flushed.append(buffer.flush())
+    total_rqt = sum(
+        bucket["count"]
+        for data in flushed
+        for bucket in data.get("web", {}).get("rqt", {}).values()
+    )
+    assert total_rqt == 704
 
 
 def test_rqt_caps_count_and_freezes_sum_once_at_limit():

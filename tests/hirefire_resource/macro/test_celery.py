@@ -2625,7 +2625,8 @@ def test_owned_redis_size_times_out_on_blackhole(monkeypatch):
     with blackhole_server() as port:
         url = f"redis://127.0.0.1:{port}/0"
         assert_sample_bounded(
-            lambda: job_queue_size("celery", broker_url=url, skip_working=True)
+            lambda: job_queue_size("celery", broker_url=url, skip_working=True),
+            OperationalError,
         )
 
 
@@ -2633,7 +2634,10 @@ def test_owned_redis_latency_times_out_on_blackhole(monkeypatch):
     monkeypatch.setattr("hirefire_resource.macro.celery._SAMPLE_BROKER_TIMEOUT", 0.3)
     with blackhole_server() as port:
         url = f"redis://127.0.0.1:{port}/0"
-        assert_sample_bounded(lambda: job_queue_latency("celery", broker_url=url))
+        assert_sample_bounded(
+            lambda: job_queue_latency("celery", broker_url=url),
+            OperationalError,
+        )
 
 
 def test_owned_amqp_size_times_out_on_blackhole(monkeypatch):
@@ -2641,7 +2645,8 @@ def test_owned_amqp_size_times_out_on_blackhole(monkeypatch):
     with blackhole_server() as port:
         url = f"amqp://guest:guest@127.0.0.1:{port}//"
         assert_sample_bounded(
-            lambda: job_queue_size("celery", broker_url=url, skip_working=True)
+            lambda: job_queue_size("celery", broker_url=url, skip_working=True),
+            OperationalError,
         )
 
 
@@ -2687,6 +2692,10 @@ def test_an_app_a_plan_follows_times_out_on_blackhole(monkeypatch, scheme):
         options = _follow(monkeypatch, app)
 
         assert_sample_bounded(
-            lambda: job_queue_size("celery", skip_working=True, **options)
+            lambda: job_queue_size("celery", skip_working=True, **options),
+            OperationalError,
         )
-        assert_sample_bounded(lambda: job_queue_latency("celery", **options))
+        assert_sample_bounded(
+            lambda: job_queue_latency("celery", **options),
+            OperationalError,
+        )

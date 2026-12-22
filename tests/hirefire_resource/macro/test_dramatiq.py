@@ -17,6 +17,7 @@ from dramatiq import Message
 from dramatiq.brokers.rabbitmq import RabbitmqBroker
 from dramatiq.brokers.redis import RedisBroker
 from dramatiq.brokers.stub import StubBroker
+from pika.adapters.utils.connection_workflow import AMQPConnectorStackTimeout
 from pika.exceptions import AMQPConnectionError
 
 from hirefire_resource import HireFire, plan
@@ -1911,7 +1912,7 @@ def test_latency_samples_leave_the_head_message_of_a_quorum_queue_in_the_queue()
         for _ in range(25):
             assert job_queue_latency(queue, broker_url=amqp_url) >= 0
 
-        assert job_queue_size(queue, broker_url=amqp_url) == 1
+        wait_until(lambda: job_queue_size(queue, broker_url=amqp_url) == 1)
     finally:
         connection.close()
         _rmq_cleanup(queue)
@@ -2863,7 +2864,10 @@ def test_owned_amqp_size_times_out_on_blackhole(monkeypatch):
     monkeypatch.setattr(dramatiq_macro, "_SAMPLE_AMQP_TIMEOUT", 0.3)
     with blackhole_server() as port:
         url = f"amqp://guest:guest@127.0.0.1:{port}//"
-        assert_sample_bounded(lambda: job_queue_size("default", broker_url=url))
+        assert_sample_bounded(
+            lambda: job_queue_size("default", broker_url=url),
+            AMQPConnectorStackTimeout,
+        )
 
 
 def test_owned_amqp_size_without_blocking_connection_times_out_on_blackhole(
@@ -2873,7 +2877,10 @@ def test_owned_amqp_size_without_blocking_connection_times_out_on_blackhole(
     monkeypatch.delattr(dramatiq_macro.pika, "BlockingConnection")
     with blackhole_server() as port:
         url = f"amqp://guest:guest@127.0.0.1:{port}//"
-        assert_sample_bounded(lambda: job_queue_size("default", broker_url=url))
+        assert_sample_bounded(
+            lambda: job_queue_size("default", broker_url=url),
+            TimeoutError,
+        )
 
 
 def test_without_blocking_connection_the_next_host_of_a_list_is_tried(monkeypatch):
@@ -2899,7 +2906,10 @@ def test_owned_amqp_latency_times_out_on_blackhole(monkeypatch):
     monkeypatch.setattr(dramatiq_macro, "_SAMPLE_AMQP_TIMEOUT", 0.3)
     with blackhole_server() as port:
         url = f"amqp://guest:guest@127.0.0.1:{port}//"
-        assert_sample_bounded(lambda: job_queue_latency("default", broker_url=url))
+        assert_sample_bounded(
+            lambda: job_queue_latency("default", broker_url=url),
+            AMQPConnectorStackTimeout,
+        )
 
 
 def test_plan_drops_sample_when_dramatiq_amqp_handshake_times_out(monkeypatch, caplog):

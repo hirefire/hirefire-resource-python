@@ -45,7 +45,7 @@ def assert_float_seconds(value):
     assert isinstance(value, float), type(value)
 
 
-def assert_sample_bounded(fn):
+def assert_sample_bounded(fn, expected_error):
     started = time.monotonic()
     raised = None
     result = None
@@ -54,8 +54,12 @@ def assert_sample_bounded(fn):
     except Exception as error:
         raised = error
     elapsed = time.monotonic() - started
-    assert elapsed < 8, f"sample parked for {elapsed:.1f}s ({raised!r}, {result!r})"
-    assert raised is not None
+    assert isinstance(raised, expected_error), (
+        f"expected {expected_error!r}, got {raised!r} (result={result!r})"
+    )
+    assert 0.25 <= elapsed < 5.0, (
+        f"sample took {elapsed:.2f}s (expected 0.25s..5.0s, {raised!r})"
+    )
 
 
 def boot_in_a_new_process(configure_logging=""):

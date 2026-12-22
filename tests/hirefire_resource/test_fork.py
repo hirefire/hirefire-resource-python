@@ -224,6 +224,8 @@ def test_after_fork_in_child_job_only_abandons_inherited_state(set_HIREFIRE_TOKE
 
 def test_after_fork_in_child_web_without_token_does_not_start(monkeypatch):
     monkeypatch.setenv("DYNO", "web.1")
+    _ = HireFire.configuration
+    HireFire._handed_over = True
 
     with patch.object(Dispatcher, "start") as start:
         HireFire.after_fork_in_child()
