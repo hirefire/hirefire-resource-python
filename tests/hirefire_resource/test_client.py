@@ -1322,3 +1322,23 @@ def test_a_tls_context_that_another_process_made_is_left_alone_and_one_is_made_o
     assert tls_contexts[0].protocols == ["http/1.1"]
     assert tls_contexts[0].log == ["wrap_socket", "wrap_socket"]
     assert Client._tls == (os.getpid(), tls_contexts[0])
+
+
+def test_http_connection_debuglevel_does_not_break_requests_or_leak_token(
+    server, client, monkeypatch, capsys
+):
+    monkeypatch.setattr(http.client.HTTPConnection, "debuglevel", 1)
+
+    assert client.submit_samples("[]").ok()
+    assert client.request_lease("abc123").ok()
+    assert HIREFIRE_TOKEN not in capsys.readouterr().out
+
+
+def test_deadline_response_accepts_positional_debuglevel():
+    left, right = socket.socketpair()
+    try:
+        response = client_module.DeadlineResponse(left, 1, deadline=Deadline(1))
+        response.close()
+    finally:
+        left.close()
+        right.close()

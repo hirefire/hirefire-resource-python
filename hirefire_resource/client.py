@@ -86,8 +86,10 @@ class DeadlineReader(io.RawIOBase):
 
 
 class DeadlineResponse(http.client.HTTPResponse):
-    def __init__(self, sock: socket.socket, deadline: Deadline, **options: Any) -> None:
-        super().__init__(sock, **options)
+    def __init__(
+        self, sock: socket.socket, *args: Any, deadline: Deadline, **options: Any
+    ) -> None:
+        super().__init__(sock, *args, **options)
         self.fp = io.BufferedReader(DeadlineReader(self.fp, sock, deadline))
 
 
@@ -283,6 +285,7 @@ class Client:
         else:
             connection = http.client.HTTPConnection(host, port)
         connection.auto_open = 0
+        connection.set_debuglevel(0)
 
         sock = self._connect(connection.host, connection.port, deadline)
         if context is not None:
