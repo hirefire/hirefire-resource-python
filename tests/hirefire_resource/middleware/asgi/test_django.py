@@ -97,3 +97,27 @@ async def test_falls_back_to_x_queue_start(client, set_HIREFIRE_TOKEN, monkeypat
         assert HireFire.configuration.buffer.flush()["web"]["rqt"] == {
             _ts: {"sum": float(5), "count": 1}
         }
+
+
+@pytest.mark.asyncio
+@freeze_time("2000-01-01 00:00:00")
+async def test_outer_asgi_and_django_middleware_measure_once(
+    client, set_HIREFIRE_TOKEN, monkeypatch
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    with (
+        override_settings(
+            MIDDLEWARE=["hirefire_resource.middleware.wsgi.django.HireFireMiddleware"]
+        ),
+        patch.object(Dispatcher, "start"),
+    ):
+        response = await client.get(
+            "/any", headers={"x-request-start": str(int(time.time() * 1000 - 5))}
+        )
+
+    assert response.status_code == 200
+    assert response.text == "DEFAULT"
+    _ts = int(time.time())
+    assert HireFire.configuration.buffer.flush()["web"]["rqt"] == {
+        _ts: {"sum": float(5), "count": 1}
+    }

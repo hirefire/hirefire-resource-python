@@ -37,6 +37,9 @@ class HireFireMiddleware:
 
 def _measure_meta(request: Any) -> Any:
     try:
+        scope = getattr(request, "scope", None)
+        if scope is not None and not mark_measured(scope):
+            return None
         meta = request.META
         return meta if mark_measured(meta) else None
     except Exception as error:
