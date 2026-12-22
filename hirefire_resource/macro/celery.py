@@ -171,7 +171,11 @@ def _opened(connection: Any) -> Iterator[Any]:
 
 
 def _sample_connection(app: Celery, url: str) -> Any:
-    return _opened(app.connection(url))
+    try:
+        connection = app.connection(url)
+    except ValueError:
+        raise ValueError(f"Invalid broker URL: {address(url)}") from None
+    return _opened(connection)
 
 
 def _followed_connection(app: Any) -> Any:

@@ -1088,3 +1088,30 @@ def test_rq_worker_cli_config_starts_dispatcher(tmp_path):
         timeout=60,
     )
     assert result.returncode == 0, result.stderr
+    assert "RUNNING=True" in result.stdout.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("url", "leaked", "expected"),
+    [
+        ("redis://:pa/ss@host", ("pa", "ss"), "Invalid Redis URL: redis://***@host"),
+        (
+            "redis://:secret@host:notport/0",
+            ("secret",),
+            "Invalid Redis URL: redis://***@host:notport/0",
+        ),
+        (
+            "default:secret@host:6379",
+            ("secret",),
+            "Invalid Redis URL: ***@host:6379",
+        ),
+    ],
+)
+def test_open_redis_does_not_leak_credentials_on_invalid_url(url, leaked, expected):
+    with pytest.raises(ValueError) as failure:
+        _open_redis(url)
+    assert str(failure.value) == expected
+    assert failure.value.__cause__ is None
+    assert failure.value.__suppress_context__ is True
+    for part in leaked:
+        assert part not in str(failure.value)

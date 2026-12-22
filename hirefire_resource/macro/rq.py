@@ -53,12 +53,15 @@ def _resolve_redis_url(redis_url: str | None) -> str:
 
 
 def _open_redis(redis_url: str) -> redis.Redis:
-    return redis.Redis.from_url(
-        redis_url,
-        socket_timeout=_SAMPLE_REDIS_TIMEOUT,
-        socket_connect_timeout=_SAMPLE_REDIS_TIMEOUT,
-        **redis_tls_options(redis_url),
-    )
+    try:
+        return redis.Redis.from_url(
+            redis_url,
+            socket_timeout=_SAMPLE_REDIS_TIMEOUT,
+            socket_connect_timeout=_SAMPLE_REDIS_TIMEOUT,
+            **redis_tls_options(redis_url),
+        )
+    except ValueError:
+        raise ValueError(f"Invalid Redis URL: {address(redis_url)}") from None
 
 
 def job_queue_latency(*queues: QueueName, redis_url: str | None = None) -> float:

@@ -336,12 +336,15 @@ def _connection_of_url(url: str, namespace: str | None) -> dict[str, Any]:
     if _url_kind(url) == "redis":
         if redis is None:
             raise RuntimeError("redis package is required for Dramatiq Redis sampling")
-        client = redis.Redis.from_url(
-            url,
-            socket_timeout=_SAMPLE_REDIS_TIMEOUT,
-            socket_connect_timeout=_SAMPLE_REDIS_TIMEOUT,
-            **redis_tls_options(url),
-        )
+        try:
+            client = redis.Redis.from_url(
+                url,
+                socket_timeout=_SAMPLE_REDIS_TIMEOUT,
+                socket_connect_timeout=_SAMPLE_REDIS_TIMEOUT,
+                **redis_tls_options(url),
+            )
+        except ValueError:
+            raise ValueError(f"Invalid Redis URL: {address(url)}") from None
         return _redis_connection(
             client,
             owned=True,
@@ -403,7 +406,11 @@ def _sample_pika_parameters(
         if isinstance(source, (list, tuple)):
             return [_bound_pika_parameters(copy.copy(item)) for item in source]
         return _bound_pika_parameters(copy.copy(source))
-    return _bound_pika_parameters(pika.URLParameters(url))
+    try:
+        parameters = pika.URLParameters(url)
+    except ValueError:
+        raise ValueError(f"Invalid AMQP URL: {address(url or '')}") from None
+    return _bound_pika_parameters(parameters)
 
 
 def _bound_pika_parameters(parameters: Any) -> Any:

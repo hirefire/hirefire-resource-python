@@ -2934,3 +2934,30 @@ def test_milliseconds_rejects_booleans(value):
 @pytest.mark.parametrize("body", ["\ud800", 12345])
 def test_decode_message_returns_none_for_unencodable_body(body):
     assert dramatiq_macro._decode_message(body) is None
+
+
+@pytest.mark.parametrize(
+    ("url", "leaked", "expected"),
+    [
+        ("redis://:pa/ss@host", ("pa", "ss"), "Invalid Redis URL: redis://***@host"),
+        (
+            "default:secret@host:5672",
+            ("secret",),
+            "Invalid Redis URL: ***@host:5672",
+        ),
+        ("amqp://:pa/ss@host", ("pa", "ss"), "Invalid AMQP URL: amqp://***@host"),
+        (
+            "amqps://user:secret@host:notport/vhost",
+            ("secret",),
+            "Invalid AMQP URL: amqps://***@host:notport/vhost",
+        ),
+    ],
+)
+def test_invalid_broker_url_does_not_leak_credentials(url, leaked, expected):
+    with pytest.raises(ValueError) as failure:
+        dramatiq_macro._connection_of_url(url, None)
+    assert str(failure.value) == expected
+    assert failure.value.__cause__ is None
+    assert failure.value.__suppress_context__ is True
+    for part in leaked:
+        assert part not in str(failure.value)

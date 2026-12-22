@@ -338,6 +338,17 @@ def test_the_verbose_lines_are_off_without_the_variable():
         ("redis://user:p\nSECRET@host:6379/0", "redis://***@host:6379/0"),
         ("redis://user:p\tsecret@host:6379/0", "redis://***@host:6379/0"),
         ("redis://user:p?a secret@host:6379/0", "redis://***"),
+        ("redis://user:pass@host:6379/0", "redis://***@host:6379/0"),
+        ("default:s3cret@redis.example:6379", "***@redis.example:6379"),
+        ("//user:pass@redis.example:6379/0", "//***@redis.example:6379/0"),
+        ("//user:pass@host/0?secret=1", "//***@host/0"),
+        ("user:p@ss@host:6379?password=1", "***@host:6379"),
+        ("default:pa?ss@redis.example:6379", "***"),
+        ("//default:pa?ss@redis.example:6379", "//***"),
+        ("default:s3cret@host:6379?next=https://other", "***@host:6379"),
+        ("//user:pass@host:6379/0?next=http://other", "//***@host:6379/0"),
+        ("host:6379", "host:6379"),
+        ("//host:6379/0", "//host:6379/0"),
     ],
 )
 def test_address_hides_credentials_and_drops_the_query_and_fragment(url, expected):

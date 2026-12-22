@@ -1003,6 +1003,18 @@ def test_due_latency_treats_naive_eta_as_utc(tz):
     assert latency == pytest.approx(600.0)
 
 
+def test_sample_connection_does_not_leak_credentials_on_invalid_url():
+    url = "redis://:pa/ss@host"
+    app = _owned_celery_app(url)
+    with pytest.raises(ValueError) as failure:
+        celery_macro._sample_connection(app, url)
+    assert str(failure.value) == "Invalid broker URL: redis://***@host"
+    assert failure.value.__cause__ is None
+    assert failure.value.__suppress_context__ is True
+    assert "pa" not in str(failure.value)
+    assert "ss" not in str(failure.value)
+
+
 def test_the_rabbitmq_latency_peeks_at_ten_tasks_at_most():
     now = datetime.now(UTC)
     later = now + timedelta(hours=1)
