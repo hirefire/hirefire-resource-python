@@ -407,7 +407,10 @@ def _due_latency(run_at: Any, now: float) -> float | None:
     if not run_at:
         return None
     try:
-        at = parse(run_at).timestamp()
+        parsed = parse(run_at)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        at = parsed.timestamp()
     except Exception:
         return None
     if at > now:

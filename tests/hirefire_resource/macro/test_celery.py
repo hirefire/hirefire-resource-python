@@ -984,6 +984,25 @@ def test_the_redis_latency_reads_one_task_and_then_a_hundred_at_a_time_up_to_100
     ]
 
 
+@pytest.mark.parametrize("tz", ["America/New_York", "Europe/Amsterdam"])
+def test_due_latency_treats_naive_eta_as_utc(tz):
+    now_dt = datetime(2026, 1, 15, 12, 0, 0, tzinfo=UTC)
+    naive_eta = (now_dt - timedelta(minutes=10)).replace(tzinfo=None).isoformat()
+    old_tz = os.environ.get("TZ")
+    os.environ["TZ"] = tz
+    time.tzset()
+    try:
+        latency = celery_macro._due_latency(naive_eta, now_dt.timestamp())
+    finally:
+        if old_tz is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = old_tz
+        time.tzset()
+
+    assert latency == pytest.approx(600.0)
+
+
 def test_the_rabbitmq_latency_peeks_at_ten_tasks_at_most():
     now = datetime.now(UTC)
     later = now + timedelta(hours=1)
