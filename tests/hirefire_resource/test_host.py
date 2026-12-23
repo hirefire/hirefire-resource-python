@@ -1,5 +1,8 @@
 import importlib
+import multiprocessing
 import sys
+import time
+from multiprocessing.connection import wait
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -116,3 +119,40 @@ def test_uwsgi_parent_ignores_a_non_callable_worker_id(monkeypatch):
 
     assert not host.under_uwsgi()
     assert not host.uwsgi_parent()
+
+
+@pytest.mark.parametrize("method", ["spawn", "forkserver"])
+def test_a_process_is_a_multiprocessing_parent_while_a_child_runs(method):
+    assert not host.multiprocessing_parent()
+
+    child = multiprocessing.get_context(method).Process(target=time.sleep, args=(60,))
+    child.start()
+    try:
+        assert host.multiprocessing_parent()
+    finally:
+        child.kill()
+    wait([child.sentinel], timeout=10)
+
+    assert not host.multiprocessing_parent()
+    assert child._popen.returncode is None, "the child was reaped"
+    child.join()
+
+
+class ClosedChild:
+    @property
+    def sentinel(self):
+        raise ValueError("process object is closed")
+
+
+def test_a_child_that_is_closed_meanwhile_does_not_count(monkeypatch):
+    monkeypatch.setattr(
+        sys.modules["multiprocessing.process"], "_children", {ClosedChild()}
+    )
+
+    assert not host.multiprocessing_parent()
+
+
+def test_a_process_that_never_loaded_multiprocessing_is_no_parent(monkeypatch):
+    monkeypatch.delitem(sys.modules, "multiprocessing.process")
+
+    assert not host.multiprocessing_parent()

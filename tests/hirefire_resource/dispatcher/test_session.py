@@ -247,6 +247,26 @@ def test_a_web_process_whose_every_slot_is_taken_claims_no_second_after_its_last
 
 
 @mocketize
+def test_a_web_process_that_spawned_its_workers_claims_no_second_before_a_request(
+    monkeypatch, session
+):
+    stub_lease()
+    bodies = capture_ingest_bodies()
+    configure_web_only(monkeypatch)
+    monkeypatch.setattr(host, "multiprocessing_parent", lambda: True)
+
+    with freeze_time(at(1000)):
+        session.report()
+    HireFire.configuration.mark_http_active()
+    with freeze_time(at(1001)):
+        session.report()
+
+    assert [entry["metrics"].get("rqt") for body in bodies for entry in body] == [
+        {"1001": []}
+    ]
+
+
+@mocketize
 def test_seconds_from_a_failed_dispatch_are_reclaimed_by_the_next_success(
     monkeypatch, session
 ):

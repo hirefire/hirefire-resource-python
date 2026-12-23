@@ -29,3 +29,19 @@ def under_uwsgi() -> bool:
 
 def uwsgi_parent() -> bool:
     return _has_worker_id(uwsgi) and uwsgi.worker_id() == 0
+
+
+def multiprocessing_parent() -> bool:
+    # multiprocessing.active_children() would reap the children that have exited, and
+    # the code that started them may wait for their exit itself.
+    module = sys.modules.get("multiprocessing.process")
+    return any(_runs(child) for child in list(getattr(module, "_children", ())))
+
+
+def _runs(child: Any) -> bool:
+    from multiprocessing.connection import wait
+
+    try:
+        return not wait([child.sentinel], timeout=0)
+    except (OSError, ValueError):
+        return False

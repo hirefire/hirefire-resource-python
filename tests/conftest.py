@@ -129,7 +129,7 @@ def block_real_network(request, monkeypatch):
         raise OSError("Real network access is disabled in tests.")
 
     def guarded(self, address):
-        if address in allowed:
+        if address in allowed or self.family == socket.AF_UNIX:
             return connect(self, address)
         return blocked()
 

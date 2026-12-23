@@ -1,7 +1,7 @@
 import logging
 import threading
 
-from hirefire_resource import env, identity
+from hirefire_resource import env, host, identity
 from hirefire_resource._types import LoggerLike, Sampler
 from hirefire_resource.buffer import Buffer
 from hirefire_resource.dispatcher import Dispatcher
@@ -120,7 +120,11 @@ class Configuration:
         self._http_active = True
 
     def rqt_enabled(self) -> bool:
-        return bool(self._http_active or identity.platform_http_role())
+        # A server can load the app in a parent that only spawns the workers, as
+        # `fastapi run` does. Its empty seconds would hide that every worker is stuck.
+        return self._http_active or (
+            identity.platform_http_role() and not host.multiprocessing_parent()
+        )
 
     def samples_requests(self) -> bool:
         return self._request_source is not None or (
