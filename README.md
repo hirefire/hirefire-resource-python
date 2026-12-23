@@ -5,9 +5,9 @@ Collects HTTP request queue time, CPU activity, and job queue metrics (size, lat
 **Metrics collected:**
 
 - **Request Queue Time:** time incoming HTTP requests spend queued before reaching the application.
-- **CPU Activity:** process CPU utilization on supported platforms.
-- **Job Queue Size:** waiting background jobs per queue, plus in-progress jobs where supported.
-- **Job Queue Latency:** age of the oldest waiting background job per queue.
+- **CPU Activity:** CPU use of the application's container, as a percentage of the CPU available to it.
+- **Job Queue Size:** waiting background jobs, plus running jobs where supported.
+- **Job Queue Latency:** how long the oldest waiting background job has been waiting.
 
 **Supported runtimes:**
 
@@ -23,11 +23,11 @@ Collects HTTP request queue time, CPU activity, and job queue metrics (size, lat
 
 **Supported worker libraries:**
 
-- Celery 5+
+- Celery 5+ on Redis or RabbitMQ
 - RQ 1+
-- Dramatiq 2+
+- Dramatiq 2+ on Redis or RabbitMQ
 
-Django 6 requires Python 3.12+. Django 4, Flask 2, and RQ 1 are tested on Python 3.11 and 3.12 only. The test suite runs against the newest release of each supported major version. Older versions may still work, but are not officially supported.
+Django 6 requires Python 3.12+. Django 4, Flask 2, and RQ 1 are tested on Python 3.11 and 3.12 only. The test suite runs against each supported major version, at or near its newest release. Older versions may still work, but are not officially supported.
 
 Ships inline PEP 484 type hints and a `py.typed` marker (PEP 561).
 
@@ -41,7 +41,7 @@ Requires [Docker](https://www.docker.com/) and [mise](https://mise.jdx.dev/). Te
 
 - Run `bin/setup` to prepare the environment.
 - Run `bin/services up` / `bin/services down` to start / stop Redis and RabbitMQ.
-- See `poetry run paver -h` for common tasks (`paver check`, `paver format`, `paver test`, `paver coverage`), or `poetry run tox` for the full version matrix.
+- See `poetry run paver -h` for common tasks (`paver check`, `paver format`, `paver test`, `paver coverage`).
 
 ## Release
 
