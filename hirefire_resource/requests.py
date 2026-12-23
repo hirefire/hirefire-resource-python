@@ -23,6 +23,7 @@ def _weak_handle(
 
 class Requests:
     TICK = 1.0
+    HOLD = 60
     _mutex: threading.Lock
     _running: int
     _most: int
@@ -32,6 +33,7 @@ class Requests:
         asyncio.AbstractEventLoop, weakref.ref[asyncio.TimerHandle] | None
     ]
     _heard: int | None
+    _asked: int
 
     def __init__(self) -> None:
         self.reinit_after_fork()
@@ -54,12 +56,12 @@ class Requests:
             tuple[asyncio.AbstractEventLoop, weakref.ref[asyncio.TimerHandle] | None]
         ] = []
         with self._mutex:
+            self._heard = self._asked = int(time.time())
             if loop in self._loops:
                 return
             for seen in [seen for seen in list(self._loops) if not self._alive(seen)]:
                 stale.append((seen, self._loops.pop(seen, None)))
             self._loops[loop] = None
-            self._heard = int(time.time())
         for seen, handle_ref in stale:
             self._cancel(seen, handle_ref)
         self._schedule(loop)
@@ -88,20 +90,30 @@ class Requests:
         self._open_second = None
         self._loops = weakref.WeakKeyDictionary()
         self._heard = None
+        self._asked = 0
 
-    def _tick(self, loop_ref: weakref.ref[asyncio.AbstractEventLoop]) -> None:
+    def _tick(
+        self, loop_ref: weakref.ref[asyncio.AbstractEventLoop], due: float
+    ) -> None:
         loop = loop_ref()
         if loop is None:
             return
+        late = time.monotonic() - due > self.TICK
         with self._mutex:
             if loop not in self._loops:
                 return
-            self._heard = int(time.time())
+            now = int(time.time())
+            # After a request blocked the loop, this runs before the requests that
+            # waited are measured. So a late tick names no new second. The next
+            # request, or the next tick on time, does.
+            if not late or now - self._asked >= self.HOLD:
+                self._heard = now
         self._schedule(loop)
 
     def _schedule(self, loop: asyncio.AbstractEventLoop) -> None:
+        due = time.monotonic() + self.TICK
         try:
-            handle = loop.call_later(self.TICK, self._tick, weakref.ref(loop))
+            handle = loop.call_later(self.TICK, self._tick, weakref.ref(loop), due)
         except RuntimeError:
             return
         handle_ref = _weak_handle(handle)

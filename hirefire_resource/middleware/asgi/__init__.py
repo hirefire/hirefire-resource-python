@@ -50,8 +50,8 @@ class HireFireMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if _mark_http(scope):
-            _attend()
             process_request_queue_time(extract=request_start_from_scope, source=scope)
+            _attend()
         await self.app(scope, receive, send)
 
 

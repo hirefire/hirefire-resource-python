@@ -103,9 +103,19 @@ def test_a_fork_reset_forgets_the_requests_of_the_parent():
 
 def _clock(monkeypatch, start):
     clock = [start]
-    monkeypatch.setattr(requests_module, "time", SimpleNamespace(time=lambda: clock[0]))
+    monkeypatch.setattr(
+        requests_module,
+        "time",
+        SimpleNamespace(time=lambda: clock[0], monotonic=time.monotonic),
+    )
     monkeypatch.setattr(Requests, "TICK", 0.01)
     return clock
+
+
+def _wait_until(condition):
+    deadline = time.monotonic() + 5
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
 
 
 def test_an_event_loop_holds_its_process_from_the_last_second_it_ran(monkeypatch):
@@ -121,7 +131,9 @@ def test_an_event_loop_holds_its_process_from_the_last_second_it_ran(monkeypatch
         clock[0] = 1005.0
         time.sleep(0.05)
         seen.append(requests.open_until())
-        await asyncio.sleep(0.05)
+        deadline = time.monotonic() + 5
+        while requests.open_until() == 1000 and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
         seen.append(requests.open_until())
 
     asyncio.run(app())
@@ -151,7 +163,7 @@ def test_a_process_with_two_event_loops_is_heard_while_one_of_them_runs(monkeypa
             attended.wait(5)
             requests.attend(asyncio.get_running_loop())
             clock[0] = 1007.0
-            time.sleep(0.1)
+            _wait_until(lambda: requests.open_until() == 1007)
             seen.append(requests.open_until())
 
         asyncio.run(blocked())
@@ -189,6 +201,54 @@ class _Loop:
 
     def call_later(self, delay, callback, *arguments):
         self.delays.append(delay)
+        self.tick = lambda: callback(*arguments)
+
+
+def _ticks(monkeypatch, requests, loop):
+    clock = [1000.0]
+    now = SimpleNamespace(time=lambda: clock[0], monotonic=lambda: clock[0])
+    monkeypatch.setattr(requests_module, "time", now)
+    requests.attend(loop)
+
+    def tick(second):
+        clock[0] = second
+        loop.tick()
+        return requests.open_until()
+
+    return clock, tick
+
+
+def test_a_late_tick_names_no_second_after_a_request_and_the_next_on_time_does(
+    monkeypatch,
+):
+    _, tick = _ticks(monkeypatch, Requests(), _Loop())
+
+    assert tick(1002.0) == 1002
+    assert tick(1004.0) == 1004
+    assert tick(1017.0) == 1004
+    assert tick(1029.0) == 1004
+    assert tick(1030.5) == 1030
+
+
+def test_a_request_names_its_second_before_the_next_tick(monkeypatch):
+    requests = Requests()
+    loop = _Loop()
+    clock, tick = _ticks(monkeypatch, requests, loop)
+    assert tick(1012.0) == 1000
+
+    clock[0] = 1012.5
+    requests.attend(loop)
+
+    assert requests.open_until() == 1012
+    assert loop.delays == [1.0, 1.0]
+
+
+def test_a_late_tick_names_its_second_once_no_request_came_for_a_minute(monkeypatch):
+    _, tick = _ticks(monkeypatch, Requests(), _Loop())
+
+    assert tick(1059.0) == 1000
+    assert tick(1070.0) == 1070
+    assert tick(1082.0) == 1082
 
 
 def test_an_event_loop_is_heard_once_a_second_however_often_it_is_attended():
@@ -452,7 +512,7 @@ def test_tick_after_loop_collected_is_a_noop():
     del loop
     gc.collect()
 
-    requests._tick(ref)
+    requests._tick(ref, 0.0)
     assert requests.open_until() is None
 
 

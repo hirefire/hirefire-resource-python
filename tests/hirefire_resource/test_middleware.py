@@ -539,6 +539,32 @@ async def test_scope_without_type_passes_through_without_error():
 
 
 @pytest.mark.asyncio
+async def test_asgi_buffers_the_sample_of_a_request_before_its_second_is_named(
+    set_HIREFIRE_TOKEN, monkeypatch
+):
+    from hirefire_resource.requests import Requests
+
+    monkeypatch.setenv("DYNO", "web.1")
+    buffered = []
+
+    async def inner(scope, receive, send):
+        pass
+
+    monkeypatch.setattr(
+        Requests,
+        "attend",
+        lambda _self, _loop: buffered.append(HireFire.configuration.buffer.flush()),
+    )
+    headers = [(b"x-request-start", recent_request_start().encode())]
+    with patch.object(Dispatcher, "start"):
+        await HireFireMiddleware(inner)(
+            {"type": "http", "headers": headers}, None, None
+        )
+
+    assert ["rqt" in metrics["web"] for metrics in buffered] == [True]
+
+
+@pytest.mark.asyncio
 async def test_asgi_attend_error_does_not_fail_the_request(
     set_HIREFIRE_TOKEN, monkeypatch
 ):
