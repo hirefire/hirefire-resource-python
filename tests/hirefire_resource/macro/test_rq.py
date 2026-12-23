@@ -444,7 +444,8 @@ def _sample_while_running():
     )
 
 
-def test_size_and_working_count_the_job_a_worker_runs():
+def test_size_and_working_count_the_job_a_worker_runs(monkeypatch):
+    monkeypatch.setattr(SimpleWorker, "subscribe", lambda self: None)
     connection = Redis.from_url(redis_url)
     queue = Queue("default", connection=connection)
     queue.enqueue(_sample_while_running)
@@ -795,6 +796,7 @@ before = {
     "all_latency": macro.job_queue_latency(redis_url=url),
 }
 keys = sorted(key.decode() for key in connection.keys("*"))
+SimpleWorker.subscribe = lambda self: None
 SimpleWorker([queue], connection=connection).work(burst=True, logging_level="WARNING")
 print(json.dumps({"before": before, "seen": job_that_samples.seen, "keys": keys}))
 """
@@ -1068,7 +1070,9 @@ def test_rq_worker_cli_config_starts_dispatcher(tmp_path):
     (tmp_path / "settings.py").write_text(
         "import os\n"
         "from hirefire_resource import HireFire\n"
+        "from rq import Worker\n"
         "REDIS_URL = os.environ['REDIS_URL']\n"
+        "Worker.subscribe = lambda self: None\n"
         "HireFire.boot()\n"
         "print(f'RUNNING={HireFire.configuration.dispatcher.running()}', flush=True)\n"
     )
