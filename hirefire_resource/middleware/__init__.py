@@ -16,6 +16,10 @@ _LEADING_NUMBER = re.compile(
 )
 
 
+def inner_app(app: Any, name: str) -> Any:
+    return getattr(app, name) if hasattr(type(app), name) else app
+
+
 def mark_measured(mapping: object) -> bool:
     if isinstance(mapping, Mapping) and mapping.get(MEASURED):
         return False

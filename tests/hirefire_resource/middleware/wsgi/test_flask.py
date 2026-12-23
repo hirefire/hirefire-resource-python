@@ -82,6 +82,63 @@ def test_falls_back_to_x_queue_start(client, set_HIREFIRE_TOKEN, monkeypatch):
         }
 
 
+@pytest.mark.parametrize(
+    "wrapped",
+    [lambda app: app, lambda app: app.wsgi_app],
+    ids=["app", "app.wsgi_app"],
+)
+def test_the_app_object_and_its_wsgi_app_are_served_and_measured_alike(
+    wrapped, set_HIREFIRE_TOKEN, monkeypatch
+):
+    monkeypatch.setenv("DYNO", "web.1")
+    host = Flask(__name__)
+    host.add_url_rule("/", "index", lambda: "index")
+    host.wsgi_app = HireFireMiddleware(wrapped(host))
+
+    with freeze_time(at(1_700_000_000)), patch.object(Dispatcher, "start"):
+        response = host.test_client().get(
+            "/", headers={"X-Request-Start": str(int(time.time() * 1000 - 5))}
+        )
+
+    assert (response.status_code, response.data) == (200, b"index")
+    assert HireFire.configuration.buffer.flush()["web"]["rqt"] == {
+        1_700_000_000: {"sum": 5.0, "count": 1}
+    }
+
+
+def test_the_app_object_runs_the_middleware_mounted_around_it_once_per_request():
+    passes = []
+
+    def passing(name, app):
+        def middleware(environ, start_response):
+            passes.append(name)
+            return app(environ, start_response)
+
+        return middleware
+
+    host = Flask(__name__)
+    host.add_url_rule("/", "index", lambda: "index")
+    host.wsgi_app = passing("inner", host.wsgi_app)
+    host.wsgi_app = HireFireMiddleware(host)
+    host.wsgi_app = passing("outer", host.wsgi_app)
+
+    assert host.test_client().get("/").data == b"index"
+    assert passes == ["outer", "inner"]
+
+
+def test_a_middleware_that_keeps_its_app_under_the_name_wsgi_app_is_not_bypassed():
+    class SocketIOMiddleware:
+        def __init__(self, wsgi_app):
+            self.wsgi_app = wsgi_app
+
+        def __call__(self, environ, start_response):
+            return [b"socket.io"]
+
+    mounted = HireFireMiddleware(SocketIOMiddleware(app.wsgi_app))
+
+    assert mounted({}, None) == [b"socket.io"]
+
+
 def test_info_path_is_passed_through_to_the_app(
     client, set_HIREFIRE_TOKEN, monkeypatch
 ):
