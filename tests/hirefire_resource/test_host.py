@@ -1,5 +1,6 @@
 import importlib
 import multiprocessing
+import os
 import sys
 import time
 from multiprocessing.connection import wait
@@ -9,6 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from hirefire_resource import host
+from tests.helpers import fork_and_report
 
 
 def test_outside_uwsgi_host_reports_false():
@@ -138,7 +140,20 @@ def test_a_process_is_a_multiprocessing_parent_while_a_child_runs(method):
     child.join()
 
 
+def test_a_forked_process_is_no_parent_of_the_children_that_it_inherited():
+    child = multiprocessing.get_context("spawn").Process(target=time.sleep, args=(60,))
+    child.start()
+    try:
+        assert host.multiprocessing_parent()
+        assert fork_and_report(host.multiprocessing_parent) == "False"
+    finally:
+        child.kill()
+        child.join()
+
+
 class ClosedChild:
+    _parent_pid = os.getpid()
+
     @property
     def sentinel(self):
         raise ValueError("process object is closed")
