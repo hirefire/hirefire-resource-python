@@ -25,7 +25,7 @@ Collects HTTP request queue time, CPU activity, and job queue metrics (size, lat
 
 - Celery 5+ on Redis or RabbitMQ
 - RQ 1+
-- Dramatiq 2+ on Redis or RabbitMQ
+- Dramatiq 2+ on Redis or RabbitMQ (no running jobs)
 
 Django 6 requires Python 3.12+. Django 4, Flask 2, and RQ 1 are tested on Python 3.11 and 3.12 only. The test suite runs against each supported major version, at or near its newest release. Older versions may still work, but are not officially supported.
 
@@ -41,18 +41,18 @@ Requires [Docker](https://www.docker.com/) and [mise](https://mise.jdx.dev/). Te
 
 - Run `bin/setup` to prepare the environment.
 - Run `bin/services up` / `bin/services down` to start / stop Redis and RabbitMQ.
-- See `poetry run paver -h` for common tasks (`paver check`, `paver format`, `paver test`, `paver coverage`).
+- See `poetry run paver -h` for common tasks (`poetry run paver check`, `poetry run paver format`, `poetry run paver test`, `poetry run paver coverage`).
 
 ## Release
 
 Releases are published by pushing a git tag on `master`. A release candidate follows the same steps with a prerelease version.
 
-1. Update the `version` property in `pyproject.toml` (release candidate: PEP 440, e.g. `2.0.0rc1`).
-2. If `pyproject.toml` dependencies changed, refresh `poetry.lock` with `poetry lock`. The version alone does not change the lockfile (run `poetry install` if running `pytest` outside `tox` so local package metadata matches `pyproject.toml`).
+1. Update `version` in `pyproject.toml` (release candidate: PEP 440, e.g. `2.0.0rc1`).
+2. If `pyproject.toml` dependencies changed, refresh `poetry.lock` with `poetry lock`. The version alone does not change the lockfile.
 3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (the exact version and today's date, e.g. `## [2.0.0rc1] - 2026-12-10`) and add a new empty `## [Unreleased]` above it. For a later candidate or the final release, merge any new `[Unreleased]` entries into the candidate section and rename its heading so the release stays in one section.
 4. Commit the changes on a branch, push it, and merge a pull request into `master`.
 5. On `master`, create a `git tag` matching the new version (e.g. `v2.0.0` or `v2.0.0rc1`). The publish job checks that the tag points to the tip of `origin/master`, so do not merge anything else to `master` until the job finishes.
-6. Push the tag. CI builds, checks, and publishes the package. Prereleases are not installed by default (`pip` needs `--pre` or a pin).
+6. Push the tag. CI builds, checks, and publishes the package. Prereleases are not installed by default (`pip install` needs `--pre` or a pin).
 
 ## License
 
