@@ -120,8 +120,6 @@ class Configuration:
         self._http_active = True
 
     def rqt_enabled(self) -> bool:
-        # A server can load the app in a parent that only spawns the workers, as
-        # `fastapi run` does. Its empty seconds would hide that every worker is stuck.
         return self._http_active or (
             identity.platform_http_role() and not host.multiprocessing_parent()
         )

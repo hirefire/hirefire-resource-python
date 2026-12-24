@@ -58,8 +58,6 @@ class Requests:
         ] = []
         with self._mutex:
             now = int(time.time())
-            # A request without a start time, such as a health check, says nothing
-            # about the requests that wait with it.
             if measured:
                 self._heard = self._asked = now
             if loop in self._loops:
@@ -109,9 +107,6 @@ class Requests:
             if loop not in self._loops:
                 return
             now = int(time.time())
-            # After a request blocked the loop, this runs before the requests that
-            # waited are measured. So a late tick names no new second. The next
-            # request, or the next tick on time, does.
             if not late or now - self._asked >= self.HOLD:
                 self._heard = now
         self._schedule(loop)

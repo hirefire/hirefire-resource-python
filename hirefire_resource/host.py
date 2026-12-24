@@ -33,9 +33,6 @@ def uwsgi_parent() -> bool:
 
 
 def multiprocessing_parent() -> bool:
-    # multiprocessing.active_children() would reap the children that have exited, and
-    # the code that started them may wait for their exit itself. A forked process finds
-    # the children of its parent in the list.
     module = sys.modules.get("multiprocessing.process")
     return any(
         child._parent_pid == os.getpid() and _runs(child)
