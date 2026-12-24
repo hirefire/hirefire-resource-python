@@ -23,6 +23,7 @@ def _weak_handle(
 
 class Requests:
     TICK = 1.0
+    LATE = 0.1
     HOLD = 60
     _mutex: threading.Lock
     _running: int
@@ -103,7 +104,7 @@ class Requests:
         loop = loop_ref()
         if loop is None:
             return
-        late = time.monotonic() - due > self.TICK
+        late = time.monotonic() - due > self.LATE
         with self._mutex:
             if loop not in self._loops:
                 return

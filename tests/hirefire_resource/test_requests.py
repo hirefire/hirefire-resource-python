@@ -223,11 +223,11 @@ def test_a_late_tick_names_no_second_after_a_request_and_the_next_on_time_does(
 ):
     _, tick = _ticks(monkeypatch, Requests(), _Loop())
 
-    assert tick(1002.0) == 1002
-    assert tick(1004.0) == 1004
-    assert tick(1017.0) == 1004
-    assert tick(1029.0) == 1004
-    assert tick(1030.5) == 1030
+    assert tick(1001.0625) == 1001
+    assert tick(1002.1875) == 1001
+    assert tick(1017.0) == 1001
+    assert tick(1019.5) == 1001
+    assert tick(1020.5) == 1020
 
 
 def test_a_request_names_its_second_before_the_next_tick(monkeypatch):
