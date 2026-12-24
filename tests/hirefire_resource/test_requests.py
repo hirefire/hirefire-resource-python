@@ -243,6 +243,38 @@ def test_a_request_names_its_second_before_the_next_tick(monkeypatch):
     assert loop.delays == [1.0, 1.0]
 
 
+def test_a_request_that_was_not_measured_names_no_second(monkeypatch):
+    requests = Requests()
+    loop = _Loop()
+    clock, tick = _ticks(monkeypatch, requests, loop)
+    assert tick(1012.0) == 1000
+
+    clock[0] = 1012.5
+    requests.attend(loop, measured=False)
+    assert requests.open_until() == 1000
+    assert tick(1059.0) == 1000
+
+    clock[0] = 1059.5
+    requests.attend(loop, measured=False)
+    assert tick(1062.0) == 1062
+
+
+def test_an_event_loop_is_heard_from_a_request_that_was_not_measured(monkeypatch):
+    clock = _clock(monkeypatch, 1000.0)
+    requests = Requests()
+    first = _Loop()
+    requests.attend(first, measured=False)
+    assert requests.open_until() == 1000
+    first.closed = True
+    clock[0] = 1004.0
+
+    second = _Loop()
+    requests.attend(second, measured=False)
+
+    assert requests.open_until() == 1004
+    assert second.delays == [Requests.TICK]
+
+
 def test_a_late_tick_names_its_second_once_no_request_came_for_a_minute(monkeypatch):
     _, tick = _ticks(monkeypatch, Requests(), _Loop())
 

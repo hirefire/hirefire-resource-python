@@ -50,8 +50,11 @@ class HireFireMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if _mark_http(scope):
-            process_request_queue_time(extract=request_start_from_scope, source=scope)
-            _attend()
+            _attend(
+                process_request_queue_time(
+                    extract=request_start_from_scope, source=scope
+                )
+            )
         await self.app(scope, receive, send)
 
 
@@ -67,10 +70,10 @@ def _mark_http(scope: object) -> bool:
         return False
 
 
-def _attend() -> None:
+def _attend(measured: bool) -> None:
     try:
         configuration = HireFire.configuration
         if configuration.samples_requests():
-            configuration.requests.attend(asyncio.get_running_loop())
+            configuration.requests.attend(asyncio.get_running_loop(), measured)
     except Exception:
         pass

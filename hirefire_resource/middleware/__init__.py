@@ -33,24 +33,28 @@ def process_request_queue_time(
     *,
     extract: Callable[..., object | None] | None = None,
     source: Any = None,
-) -> None:
+) -> bool:
     try:
         configuration = HireFire.configuration
         if not configuration.samples_requests():
-            return
+            return False
 
         raw: object | None = request_start
         if extract is not None:
             raw = extract(source) if source is not None else extract()
         request_start = env.clean(raw)
         if not request_start:
-            return
+            return False
 
         request_queue_time = calculate_request_queue_time(request_start)
-        if request_queue_time is not None:
-            configuration.sample_request_queue_time(request_queue_time)
+        if request_queue_time is None:
+            return False
+
+        configuration.sample_request_queue_time(request_queue_time)
+        return True
     except Exception as error:
         _log_once(error)
+        return False
 
 
 def _log_once(error: Exception) -> None:

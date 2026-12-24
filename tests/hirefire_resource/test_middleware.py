@@ -553,7 +553,9 @@ async def test_asgi_buffers_the_sample_of_a_request_before_its_second_is_named(
     monkeypatch.setattr(
         Requests,
         "attend",
-        lambda _self, _loop: buffered.append(HireFire.configuration.buffer.flush()),
+        lambda _self, _loop, _measured: buffered.append(
+            HireFire.configuration.buffer.flush()
+        ),
     )
     headers = [(b"x-request-start", recent_request_start().encode())]
     with patch.object(Dispatcher, "start"):
@@ -562,6 +564,34 @@ async def test_asgi_buffers_the_sample_of_a_request_before_its_second_is_named(
         )
 
     assert ["rqt" in metrics["web"] for metrics in buffered] == [True]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("request_start", "measured"),
+    [(recent_request_start, True), (lambda: "yesterday", False), (lambda: "", False)],
+)
+async def test_asgi_attends_a_loop_with_whether_the_request_was_measured(
+    set_HIREFIRE_TOKEN, monkeypatch, request_start, measured
+):
+    from hirefire_resource.requests import Requests
+
+    monkeypatch.setenv("DYNO", "web.1")
+    attended = []
+
+    async def inner(scope, receive, send):
+        pass
+
+    monkeypatch.setattr(
+        Requests, "attend", lambda _self, _loop, seen: attended.append(seen)
+    )
+    headers = [(b"x-request-start", request_start().encode())]
+    with patch.object(Dispatcher, "start"):
+        await HireFireMiddleware(inner)(
+            {"type": "http", "headers": headers}, None, None
+        )
+
+    assert attended == [measured]
 
 
 @pytest.mark.asyncio
@@ -584,7 +614,7 @@ async def test_asgi_attend_error_does_not_fail_the_request(
     monkeypatch.setattr(
         Requests,
         "attend",
-        lambda _self, _loop: (_ for _ in ()).throw(RuntimeError("no loop")),
+        lambda _self, _loop, _measured: (_ for _ in ()).throw(RuntimeError("no loop")),
     )
     middleware = HireFireMiddleware(inner)
     await middleware({"type": "http", "headers": []}, receive, send)

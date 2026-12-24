@@ -51,14 +51,19 @@ class Requests:
                 self._running -= 1
             self._open_second = int(time.time())
 
-    def attend(self, loop: asyncio.AbstractEventLoop) -> None:
+    def attend(self, loop: asyncio.AbstractEventLoop, measured: bool = True) -> None:
         stale: list[
             tuple[asyncio.AbstractEventLoop, weakref.ref[asyncio.TimerHandle] | None]
         ] = []
         with self._mutex:
-            self._heard = self._asked = int(time.time())
+            now = int(time.time())
+            # A request without a start time, such as a health check, says nothing
+            # about the requests that wait with it.
+            if measured:
+                self._heard = self._asked = now
             if loop in self._loops:
                 return
+            self._heard = now
             for seen in [seen for seen in list(self._loops) if not self._alive(seen)]:
                 stale.append((seen, self._loops.pop(seen, None)))
             self._loops[loop] = None
