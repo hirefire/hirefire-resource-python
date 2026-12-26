@@ -57,8 +57,12 @@ up() {
   fi
 
   if [ "$started" -eq 1 ] || [ ! -f .env ]; then
-    printf 'REDIS_PORT=%s\nRABBITMQ_PORT=%s\nREDIS_URL=redis://127.0.0.1:%s/0\nAMQP_URL=amqp://guest:guest@127.0.0.1:%s\n' \
-      "$redis_port" "$rabbitmq_port" "$redis_port" "$rabbitmq_port" > .env
+    cat > .env <<EOF
+REDIS_PORT=${redis_port}
+RABBITMQ_PORT=${rabbitmq_port}
+REDIS_URL=redis://127.0.0.1:${redis_port}/0
+AMQP_URL=amqp://guest:guest@127.0.0.1:${rabbitmq_port}
+EOF
   fi
 
   echo "Redis    -> 127.0.0.1:${redis_port}"
