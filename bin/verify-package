@@ -26,7 +26,9 @@ def forbidden_paths(names):
     bad = []
     for name in names:
         parts = name.replace("\\", "/").split("/")
-        if any(part in {"AGENTS.md", ".env", ".venv", ".tox", "tests"} for part in parts):
+        if any(
+            part in {"AGENTS.md", ".env", ".venv", ".tox", "tests"} for part in parts
+        ):
             bad.append(name)
     return bad
 
@@ -45,30 +47,28 @@ def unexpected_paths(names, prefix, extra):
 
 def project_version():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    version = data.get("project", {}).get("version") or data.get("tool", {}).get("poetry", {}).get("version")
+    version = data.get("project", {}).get("version") or data.get("tool", {}).get(
+        "poetry", {}
+    ).get("version")
     if isinstance(version, str) and version:
         return version
     sys.exit("could not read version from pyproject.toml")
 
 
-def metadata_version(text: str) -> str:
+def metadata_version(text):
     for line in text.splitlines():
         if line.lower().startswith("version:"):
             return line.split(":", 1)[1].strip()
     sys.exit("artifact metadata has no Version field")
 
 
-def main():
-    if not DIST.is_dir():
-        sys.exit("no dist/; run poetry build first")
-
-    version = project_version()
+def verify_sdist(version):
     sdist = DIST / f"hirefire_resource-{version}.tar.gz"
     if not sdist.is_file():
         sys.exit(f"no sdist for {version} in dist/ (expected {sdist.name})")
     with tarfile.open(sdist, "r:gz") as tf:
-        sdist_names = tf.getnames()
-        pkg_info = next((n for n in sdist_names if n.endswith("PKG-INFO")), None)
+        names = tf.getnames()
+        pkg_info = next((n for n in names if n.endswith("PKG-INFO")), None)
         if pkg_info is None:
             sys.exit("sdist missing PKG-INFO")
         member = tf.extractfile(pkg_info)
@@ -77,61 +77,74 @@ def main():
         packed_version = metadata_version(member.read().decode("utf-8", "replace"))
     if packed_version != version:
         sys.exit(f"sdist metadata version {packed_version} != {version}")
-    require(has_name(sdist_names, "CHANGELOG.md"), "sdist missing CHANGELOG.md", sdist_names)
-    require(has_name(sdist_names, "LICENSE"), "sdist missing LICENSE", sdist_names)
-    require(has_name(sdist_names, "README.md"), "sdist missing README.md", sdist_names)
+    for doc in ("CHANGELOG.md", "LICENSE", "README.md"):
+        require(has_name(names, doc), f"sdist missing {doc}", names)
     require(
-        has_suffix(sdist_names, "hirefire_resource/py.typed"),
+        has_suffix(names, "hirefire_resource/py.typed"),
         "sdist missing hirefire_resource/py.typed",
-        sdist_names,
+        names,
     )
-    sdist_forbidden = forbidden_paths(sdist_names)
-    require(not sdist_forbidden, "sdist packed forbidden path(s)", sdist_forbidden)
-    sdist_unexpected = unexpected_paths(
-        sdist_names,
+    forbidden = forbidden_paths(names)
+    require(not forbidden, "sdist packed forbidden path(s)", forbidden)
+    unexpected = unexpected_paths(
+        names,
         f"hirefire_resource-{version}/",
         {"README.md", "CHANGELOG.md", "LICENSE", "pyproject.toml", "PKG-INFO"},
     )
-    require(not sdist_unexpected, "sdist packed unexpected path(s)", sdist_unexpected)
+    require(not unexpected, "sdist packed unexpected path(s)", unexpected)
     print("sdist ok:", sdist.name)
 
+
+def verify_wheel(version):
     wheel = DIST / f"hirefire_resource-{version}-py3-none-any.whl"
     if not wheel.is_file():
         sys.exit(f"no wheel for {version} in dist/ (expected {wheel.name})")
     with zipfile.ZipFile(wheel) as zf:
-        wheel_names = zf.namelist()
-        meta_name = next((n for n in wheel_names if n.endswith(".dist-info/METADATA")), None)
+        names = zf.namelist()
+        meta_name = next((n for n in names if n.endswith(".dist-info/METADATA")), None)
         if meta_name is None:
             sys.exit("wheel missing METADATA")
         packed_version = metadata_version(zf.read(meta_name).decode("utf-8", "replace"))
     if packed_version != version:
         sys.exit(f"wheel metadata version {packed_version} != {version}")
     require(
-        has_suffix(wheel_names, "hirefire_resource/py.typed"),
+        has_suffix(names, "hirefire_resource/py.typed"),
         "wheel missing hirefire_resource/py.typed",
-        wheel_names,
+        names,
     )
     require(
-        has_suffix(wheel_names, ".dist-info/licenses/LICENSE"),
+        has_suffix(names, ".dist-info/licenses/LICENSE"),
         "wheel missing LICENSE in its dist-info",
-        wheel_names,
+        names,
     )
     outside = [
         name
-        for name in wheel_names
+        for name in names
         if not name.startswith(("hirefire_resource/", "hirefire_resource-"))
     ]
     require(not outside, "wheel installs file(s) outside the package", outside)
-    wheel_forbidden = forbidden_paths(wheel_names)
-    require(not wheel_forbidden, "wheel packed forbidden path(s)", wheel_forbidden)
+    forbidden = forbidden_paths(names)
+    require(not forbidden, "wheel packed forbidden path(s)", forbidden)
     dist_info = f"hirefire_resource-{version}.dist-info/"
-    wheel_unexpected = unexpected_paths(
-        wheel_names,
+    unexpected = unexpected_paths(
+        names,
         "",
-        {dist_info + name for name in ("METADATA", "WHEEL", "RECORD", "licenses/LICENSE")},
+        {
+            dist_info + name
+            for name in ("METADATA", "WHEEL", "RECORD", "licenses/LICENSE")
+        },
     )
-    require(not wheel_unexpected, "wheel packed unexpected path(s)", wheel_unexpected)
+    require(not unexpected, "wheel packed unexpected path(s)", unexpected)
     print("wheel ok:", wheel.name)
+
+
+def main():
+    if not DIST.is_dir():
+        sys.exit("no dist/; run poetry build first")
+
+    version = project_version()
+    verify_sdist(version)
+    verify_wheel(version)
 
 
 if __name__ == "__main__":
